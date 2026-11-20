@@ -1,16 +1,154 @@
 ---
+import Template from '../layout/Template.astro';
+const intervals = ['1minute','2minute','3minute','5minute','10minute','15minute','30minute','1hour','4hour','1day','1week','1month'];
 ---
 
-<html lang="en">
-	<head>
-		<meta charset="utf-8" />
-		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-		<link rel="icon" href="/favicon.ico" />
-		<meta name="viewport" content="width=device-width" />
-		<meta name="generator" content={Astro.generator} />
-		<title>Astro</title>
-	</head>
-	<body>
-		<h1>Astro</h1>
-	</body>
-</html>
+<Template title="Groww Historical Data">
+	<style is:global slot="head">
+		:root {
+			--bg: #f7f8fa; --surface: #fff; --ink: #1a1d23; --ink-2: #4a5160; --muted: #7b8494;
+			--grid: #e6e9ef; --line: #2563eb; --border: #d9dde5; --err: #b42318; --err-bg: #fef3f2;
+		}
+		@media (prefers-color-scheme: dark) {
+			:root {
+				--bg: #0f1218; --surface: #171b23; --ink: #e8ebf1; --ink-2: #b4bccb; --muted: #8590a3;
+				--grid: #262c38; --line: #6ea0ff; --border: #2c3341; --err: #ff9d94; --err-bg: #2a1614;
+			}
+		}
+		* { box-sizing: border-box; }
+		body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 system-ui, sans-serif; }
+		main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+		h1 { font-size: 20px; margin: 0 0 16px; }
+		.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+		form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+		label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+		input, select, button { font: inherit; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); }
+		button { background: var(--line); color: #fff; border-color: transparent; cursor: pointer; font-weight: 600; }
+		button:disabled { opacity: .6; cursor: wait; }
+		#status { color: var(--ink-2); min-height: 20px; margin: 0 0 8px; }
+		#error { display: none; color: var(--err); background: var(--err-bg); border-radius: 8px; padding: 10px 12px; margin-bottom: 16px; }
+		#error a { color: inherit; }
+		.stats { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 12px; }
+		.stat span { display: block; font-size: 12px; color: var(--muted); }
+		.stat strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+		.table-wrap { max-height: 480px; overflow: auto; }
+		table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+		th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+		th:first-child, td:first-child { text-align: left; }
+		th { position: sticky; top: 0; background: var(--surface); color: var(--ink-2); font-weight: 600; }
+	</style>
+	<main>
+		<h1>Groww historical data</h1>
+
+		<form id="form" class="card">
+			<label>Groww symbol <input name="symbol" value="NSE-WIPRO" required placeholder="NSE-WIPRO" /></label>
+			<label>Segment
+				<select name="segment"><option>CASH</option><option>FNO</option></select>
+			</label>
+			<label>Interval
+				<select name="interval">
+					{intervals.map((i) => <option value={i} selected={i === '1day'}>{i}</option>)}
+				</select>
+			</label>
+			<label>From <input name="from" type="date" /></label>
+			<label>To <input name="to" type="date" /></label>
+			<button type="submit" id="go">Fetch</button>
+		</form>
+
+		<div id="error"></div>
+		<p id="status"></p>
+
+		<section id="result" class="card" hidden>
+			<div class="stats" id="stats"></div>
+			<div class="table-wrap">
+				<table>
+					<thead><tr><th>Time</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>OI</th></tr></thead>
+					<tbody id="rows"></tbody>
+				</table>
+			</div>
+		</section>
+	</main>
+
+	<script>
+		import { accountStore } from '../lib/accountStore';
+		import { Groww, type Candle } from '../lib/groww';
+
+		const $ = (id: string) => document.getElementById(id)!;
+		const form = $('form') as HTMLFormElement;
+		const field = (n: string) => form.elements.namedItem(n) as HTMLInputElement;
+		const fmtN = (n: number | null) => (n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: 2 }));
+		const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+
+		// Default range: last 30 days.
+		const iso = (d: Date) => d.toISOString().slice(0, 10);
+		const today = new Date();
+		field('to').value = iso(today);
+		field('from').value = iso(new Date(today.getTime() - 30 * 864e5));
+
+		// Inputs are IST wall-clock times; parse as "UTC" so they are kept as-is.
+		const wall = (date: string, time: string) => new Date(`${date}T${time}Z`);
+
+		function showError(html: string) {
+			const el = $('error');
+			el.innerHTML = html;
+			el.style.display = html ? 'block' : 'none';
+		}
+
+		function render(symbol: string, candles: Candle[]) {
+			const first = candles[0], last = candles[candles.length - 1];
+			const chg = last.close - first.open;
+			$('stats').innerHTML = [
+				['Symbol', symbol],
+				['Last close', fmtN(last.close)],
+				['Change', `${chg >= 0 ? '+' : ''}${fmtN(chg)} (${((chg / first.open) * 100).toFixed(2)}%)`],
+				['High', fmtN(Math.max(...candles.map((c) => c.high)))],
+				['Low', fmtN(Math.min(...candles.map((c) => c.low)))],
+				['Candles', String(candles.length)],
+			].map(([k, v]) => `<div class="stat"><span>${k}</span><strong>${esc(v)}</strong></div>`).join('');
+			$('rows').innerHTML = candles.map((c) =>
+				`<tr><td>${esc(c.time.replace('T', ' '))}</td><td>${fmtN(c.open)}</td><td>${fmtN(c.high)}</td><td>${fmtN(c.low)}</td><td>${fmtN(c.close)}</td><td>${fmtN(c.volume)}</td><td>${fmtN(c.openInterest)}</td></tr>`
+			).join('');
+			($('result') as HTMLElement).hidden = false;
+		}
+
+		form.addEventListener('submit', async (e) => {
+			e.preventDefault();
+			const btn = $('go') as HTMLButtonElement;
+			btn.disabled = true;
+			showError('');
+			$('status').textContent = 'Loading…';
+			($('result') as HTMLElement).hidden = true;
+			try {
+				const token = accountStore.getState().token;
+				if (!token) throw new Error('No access token. Generate one on the <a href="/account">Account page</a> first.');
+
+				const symbol = field('symbol').value.trim();
+				const start = wall(field('from').value, '00:00:00');
+				const end = wall(field('to').value, '23:59:59');
+				if (isNaN(start.getTime()) || isNaN(end.getTime()) || start >= end) throw new Error('Choose a valid From/To range.');
+
+				const candles = await new Groww(token).getHistoricalCandles({
+					exchange: symbol.split('-')[0].toUpperCase(),
+					segment: field('segment').value,
+					growwSymbol: symbol,
+					interval: field('interval').value,
+					start,
+					end,
+				});
+				if (!candles.length) {
+					$('status').textContent = 'No candles returned for this range.';
+					return;
+				}
+				$('status').textContent = '';
+				render(symbol, candles);
+			} catch (err) {
+				$('status').textContent = '';
+				const m = (err as Error).message;
+				// Messages thrown here contain a trusted link; API errors are escaped.
+				showError(err instanceof Error && m.startsWith('No access token') ? m : esc(m));
+			} finally {
+				btn.disabled = false;
+			}
+		});
+	</script>
+</Template>
