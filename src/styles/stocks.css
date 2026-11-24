@@ -1,0 +1,153 @@
+/*
+ * Stocks page styling. Everything is Tailwind: colours come from the theme tokens in tailwind.config.js
+ * (canvas, surface, ink, muted, accent, edge, up, down, grid …) and the rules below are built with @apply.
+ * Only the few SVG properties Tailwind has no utility for (dash arrays, line joins) are written out.
+ */
+
+/* ---------- theme tokens (light / dark) ---------- */
+:root {
+  --bg: #f7f8fa; --surface: #fff; --ink: #1a1d23; --ink-2: #4a5160; --line: #2563eb;
+  --border: #d9dde5; --err: #b42318; --err-bg: #fef3f2; --ok: #067647;
+  --up: #067647; --down: #b42318; --grid: #eceff4; --pill-ink: #fff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1218; --surface: #171b23; --ink: #e8ebf1; --ink-2: #b4bccb; --line: #6ea0ff;
+    --border: #2c3341; --err: #ff9d94; --err-bg: #2a1614; --ok: #75e0a7;
+    --up: #3fcf8e; --down: #ff7b72; --grid: #232a36; --pill-ink: #0f1218;
+  }
+}
+
+/* ---------- form controls ---------- */
+label { @apply flex flex-col gap-1 text-xs text-muted; }
+button, input, select { @apply rounded-md border border-edge bg-surface px-2 py-1.5 text-sm text-ink; }
+button { @apply cursor-pointer border-transparent bg-accent font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60; }
+.msg-err { @apply rounded-lg bg-err-bg text-err; }
+.msg-ok { @apply text-ok; }
+.up { @apply text-up; }
+.down { @apply text-down; }
+
+/* ---------- page frame + top bar ---------- */
+.tv { @apply flex h-dvh flex-col; }
+.tv-bar { @apply flex flex-wrap items-center gap-2 border-b border-edge bg-surface px-3 py-2; }
+.search-btn { @apply inline-flex min-w-[240px] max-w-[360px] items-center gap-2 border-edge bg-canvas text-left font-semibold text-ink; }
+.search-btn small { @apply font-normal text-muted; }
+.search-btn kbd { @apply ml-auto rounded border border-edge px-1 py-px font-sans text-[11px] text-muted; }
+.bar-msg { @apply ml-auto px-2 py-1 text-xs; }
+
+/* ---------- chart surface + info ---------- */
+.tv-chart { @apply relative min-h-0 flex-1 overflow-hidden bg-surface; }
+.tv-svg { @apply block cursor-crosshair touch-none select-none active:cursor-grabbing; }
+.tv-info { @apply pointer-events-none absolute left-3 top-2 z-[2]; }
+.tv-title { @apply flex flex-wrap items-baseline gap-x-3 gap-y-0.5; }
+.tv-big { @apply text-[22px] font-bold tabular-nums; }
+.chart-chg { @apply font-semibold tabular-nums; }
+.chart-sub { @apply text-xs text-muted; }
+.chart-ohlc { @apply mt-0.5 flex flex-wrap gap-x-3.5 gap-y-0.5 text-xs tabular-nums text-muted; }
+.chart-ohlc b { @apply font-semibold text-ink; }
+.tv-loading { @apply absolute left-1/2 top-2 z-[3] -translate-x-1/2 rounded-full bg-ink px-2.5 py-1 text-xs text-surface; }
+.tv-empty { @apply pointer-events-none absolute inset-0 grid place-items-center text-muted; }
+.tv-hint { @apply pointer-events-none absolute bottom-10 left-1/2 z-[3] -translate-x-1/2 rounded-full bg-ink px-3 py-1 text-xs text-surface; }
+
+/* ---------- chart marks (SVG) ---------- */
+.chart-grid { @apply stroke-grid stroke-1; }
+.chart-grid-v { @apply opacity-60; }
+.axis { @apply fill-muted text-[11px] tabular-nums; }
+.crosshair { @apply stroke-muted stroke-1 opacity-70; stroke-dasharray: 4 4; }
+.tv-chart .line { @apply fill-none stroke-2; stroke-linejoin: round; stroke-linecap: round; }
+.line-up { @apply stroke-up; }
+.line-down { @apply stroke-down; }
+.last-line { @apply stroke-1 opacity-80; stroke-dasharray: 2 3; }
+.last-up { @apply stroke-up; }
+.last-down { @apply stroke-down; }
+.pill-up { @apply fill-up; }
+.pill-down { @apply fill-down; }
+.pill-hover { @apply fill-ink; }
+.pill-text { @apply fill-pill-ink text-[11px] font-semibold tabular-nums; }
+.pill-hover + .pill-text { @apply fill-surface; }
+.dot { @apply stroke-surface stroke-2; }
+.dot-up { @apply fill-up; }
+.dot-down { @apply fill-down; }
+.vol { @apply opacity-[.28]; }
+.vol-up { @apply fill-up; }
+.vol-down { @apply fill-down; }
+.tv-chart .wick { @apply stroke-[1.5]; }
+.up-mark .wick { @apply stroke-up; }
+.down-mark .wick { @apply stroke-down; }
+.body-up { @apply fill-up stroke-up stroke-1; }
+.body-down { @apply fill-down stroke-down stroke-1; }
+.cross-mark { @apply stroke-surface stroke-1; }
+
+/* ---------- drawings ---------- */
+.draw { @apply fill-none stroke-accent stroke-[1.5]; }
+.draw-on { @apply stroke-[2.5]; }
+.draw-pending { stroke-dasharray: 5 4; }
+.draw-pt { @apply fill-surface stroke-accent stroke-2; }
+.pill-draw { @apply fill-accent; }
+
+/* ---------- floating toolbars ---------- */
+.mv { @apply flex flex-col items-stretch; }
+.tv-draw > .mv-body { @apply flex flex-col gap-0.5; }
+.tv-style > .mv-body { @apply flex items-center gap-2.5; }
+.tv-draw { @apply absolute left-2 top-[76px] z-[3] rounded-lg border border-edge bg-surface p-[3px] shadow-md; }
+.tv-style { @apply absolute left-[52px] top-[76px] z-[3] rounded-lg border border-edge bg-surface px-2.5 py-1.5 text-xs text-muted shadow-md; }
+.tv-draw button { @apply h-8 w-8 rounded-md border-0 bg-transparent p-0 text-base font-normal text-muted enabled:hover:bg-canvas enabled:hover:text-ink; }
+.tv-draw button.on, .tv-draw button.on:hover { @apply bg-accent text-white; }
+.tv-draw button.del:enabled, .tv-draw button.del:enabled:hover { @apply bg-down text-white; }
+.tv-draw button.del:disabled { @apply opacity-[.35]; }
+.grip { @apply mx-auto mt-1.5 grid h-7 w-7 cursor-grab touch-none select-none place-items-center rounded-md border border-edge bg-canvas text-lg leading-none text-muted hover:bg-edge hover:text-ink active:cursor-grabbing; }
+
+.seg { @apply inline-flex gap-0.5 rounded-lg border border-edge bg-canvas p-0.5; }
+.seg button { @apply rounded-md border-0 bg-transparent px-2.5 py-1 text-xs font-normal text-muted; }
+.seg button.on { @apply bg-surface text-ink shadow-sm; }
+.tv-latest { @apply px-2.5 py-1 text-xs; }
+.tv-latest.active { @apply bg-ink text-surface; }
+
+/* ---------- shared colour + thickness controls ---------- */
+.sc { @apply flex items-center gap-2.5; }
+.sc-sw { @apply flex items-center gap-1; }
+.sc-sw button.sw { @apply h-[18px] w-[18px] rounded-full border-2 border-transparent p-0; }
+.sc-sw button.sw.on { @apply border-ink; }
+.sc-sw input[type=color] { @apply h-[22px] w-6 cursor-pointer border border-edge bg-transparent p-0; }
+.sc-w { @apply flex gap-0.5; }
+.sc-w button { @apply grid h-6 w-[26px] place-items-center rounded-[5px] border border-edge bg-transparent p-0; }
+.sc-w button.on { @apply border-accent bg-canvas; }
+.sc-w i { @apply block w-4 rounded-[1px] bg-ink; }
+
+/* ---------- indicator legend ---------- */
+.ind-legend { @apply pointer-events-auto mt-1.5 flex flex-col gap-0.5; }
+.ind-item { @apply flex w-fit items-center gap-1.5 rounded-md px-1 py-0.5 text-xs hover:bg-canvas; }
+.ind-item.off { @apply opacity-[.55]; }
+.ind-dot { @apply h-2 w-2 rounded-full; }
+.ind-label { @apply text-muted; }
+.ind-btns { @apply ml-1.5 hidden gap-0.5; }
+.ind-item:hover .ind-btns, .ind-item:focus-within .ind-btns { @apply inline-flex; }
+.ind-btns button { @apply h-5 border-0 bg-transparent px-[5px] py-0 text-xs font-normal text-muted hover:bg-edge hover:text-ink; }
+
+/* ---------- modals (stock search, indicator search, indicator settings) ---------- */
+.modal-backdrop { @apply fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-[12vh]; }
+.modal { @apply flex max-h-[70vh] w-[min(560px,92vw)] flex-col overflow-hidden rounded-xl border border-edge bg-surface shadow-2xl; }
+.modal-sm { @apply w-[min(400px,92vw)]; }
+.modal-title { @apply border-b border-edge px-4 py-3.5 font-bold; }
+.modal-input { @apply rounded-none border-x-0 border-b border-t-0 border-edge px-4 py-3.5 text-base outline-none; }
+.modal-list { @apply m-0 flex-1 list-none overflow-auto p-1; }
+.modal-list li { @apply flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2; }
+.modal-list li.active { @apply bg-canvas; }
+.modal-list .nm { @apply flex-1 truncate font-semibold; }
+.modal-list .tag { @apply rounded border border-edge px-[5px] text-[10px] font-bold text-muted; }
+.modal-list .cd { @apply min-w-[92px] text-right font-mono text-xs text-muted; }
+.modal-list .modal-note { @apply cursor-default justify-center text-muted; }
+.modal-foot { @apply border-t border-edge px-3.5 py-2 text-[11px] text-muted; }
+
+.set-tabs { @apply flex flex-wrap gap-1.5 px-4 pt-2.5; }
+.set-tabs button { @apply inline-flex items-center gap-1.5 rounded-full border border-edge bg-canvas px-2.5 py-1 text-xs font-normal text-muted; }
+.set-tabs button.on { @apply border-accent bg-surface text-ink; }
+.set-tabs button i { @apply inline-block h-2 w-2 rounded-full; }
+.set-tabs .set-add { @apply border-transparent bg-accent font-semibold text-white; }
+.set-body { @apply flex flex-col gap-3 px-4 py-3.5; }
+.set-row { @apply flex-row items-center justify-between gap-3 text-[13px] text-ink; }
+.set-row input[type=number] { @apply w-[90px]; }
+.set-check { @apply justify-start text-xs text-muted; }
+.set-check input { @apply p-0; }
+.set-foot { @apply flex justify-between border-t border-edge px-4 py-2.5; }
+.btn-danger { @apply bg-down; }

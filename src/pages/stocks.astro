@@ -1,0 +1,17 @@
+---
+import StockHistory from '../components/StockHistory';
+import '../styles/stocks.css';
+---
+
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<title>Stocks – Historical data</title>
+</head>
+<body class="m-0 h-full overflow-hidden bg-canvas text-sm text-ink">
+	<StockHistory client:only="react" />
+</body>
+</html>
