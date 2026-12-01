@@ -3,8 +3,12 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import Movable from './Movable';
 import StyleControls, { PALETTE, type Style } from './StyleControls';
 import ChartTypeSelect from './ChartTypeSelect';
-import { IndicatorSearch, IndicatorSettings, type CatalogItem, type Indicator } from './IndicatorModals';
+import { ICONS, MenuItem, Switch } from './MenuItem';
+import { IndicatorSearch, IndicatorSettings, PowerCandleSettings, type CatalogItem, type Indicator } from './IndicatorModals';
 import { loadChartState, saveChartState, type Drawing, type Pt, type Tool } from '../lib/chartStore';
+import { findLatestLevels, findLevels } from '../lib/supportResistance';
+import { findOpenBreakouts, findPowerCandles } from '../lib/candlePatterns';
+import { calcMacd } from '../lib/macd';
 
 export type Candle = { ts: number; o: number; h: number; l: number; c: number; v: number };
 
@@ -15,6 +19,11 @@ type Props = {
   canLoadOlder: boolean;
   onNeedOlder: () => void;
   title?: string;
+  latestLevels?: boolean; // latest support / resistance lines (right menu > Charts)
+  macd?: boolean; // extra pane: MACD (12, 26, 9) on the same time axis
+  gainLoss?: boolean; // extra pane: % change vs the first candle's open, on the same time axis
+  onSignalsActive?: (on: boolean) => void; // tells the right menu whether any signal is switched on
+  signalsSlot?: HTMLElement | null; // right-menu "Signals" panel the Power Candles controls are rendered into
   toolbarSlot?: HTMLElement | null; // header element the chart-type / indicator controls are rendered into
   drawKey?: string; // drawings are kept per key (e.g. the scrip code)
 };
@@ -51,6 +60,8 @@ const TOOLS: { id: Tool; label: string; tip: string }[] = [
 
 const M = { top: 8, right: 68, bottom: 26, left: 0 };
 const VOL_FRAC = 0.14;
+const GL_FRAC = 0.2; // share of the plot height taken by the Gain / Loss pane
+const MACD_FRAC = 0.2; // ... and by the MACD pane
 const RIGHT_PAD = 8; // empty slots allowed after the last candle
 const LOAD_TRIGGER = 15; // fetch older data when this many slots (or fewer) remain on the left
 
@@ -71,7 +82,7 @@ const fmtNum = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits:
 const fmtVol = (n: number) =>
   n >= 1e7 ? `${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)}L` : n.toLocaleString('en-IN');
 
-export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, drawKey, toolbarSlot }: Props) {
+export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, drawKey, toolbarSlot, signalsSlot, onSignalsActive, gainLoss, macd: macdOn, latestLevels }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const gid = useId().replace(/:/g, '');
@@ -93,6 +104,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [ptr, setPtr] = useState<{ x: number; y: number } | null>(null);
   const [store, setStore] = useState<Record<string, Drawing[]>>(saved.drawings);
   const [sel, setSel] = useState<number | null>(null);
+  const [selInd, setSelInd] = useState<string | null>(null); // 'ma:<id>' | 'tb:<id>' // indicator highlighted in the legend
   const key = drawKey ?? '';
   const drawings = store[key] ?? [];
   const selected = drawings.find((d) => d.id === sel) ?? null;
@@ -102,18 +114,37 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [lastStyle, setLastStyle] = useState<Style>(saved.lastStyle);
   const [indicators, setIndicators] = useState<Indicator[]>(saved.indicators);
   const [crossOn, setCrossOn] = useState(saved.crossOn);
+  const [srOn, setSrOn] = useState(saved.srOn);
+  const [srVisible, setSrVisible] = useState(saved.srVisible);
+  const [bcOn, setBcOn] = useState(saved.bcOn);
+  const [bcVisible, setBcVisible] = useState(saved.bcVisible);
+  const [bcSet, setBcSet] = useState(saved.bcSettings);
+  const [bcEdit, setBcEdit] = useState(false); // Power Candles settings modal
+  const [obOn, setObOn] = useState(saved.obOn);
+  useEffect(() => onSignalsActive?.(bcOn || obOn), [bcOn, obOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [obVisible, setObVisible] = useState(saved.obVisible);
+  const openBreaks = useMemo(
+    () => (obOn && obVisible && intraday ? findOpenBreakouts(candles) : []),
+    [obOn, obVisible, intraday, candles],
+  );
+  const macdData = useMemo(() => (macdOn ? calcMacd(candles.map((c) => c.c)) : null), [macdOn, candles]);
+  const bigCandles = useMemo(
+    () => (bcOn && bcVisible ? findPowerCandles(candles, bcSet) : []),
+    [bcOn, bcVisible, candles, bcSet],
+  );
+  const levels = useMemo(() => (srOn && srVisible ? findLevels(candles) : []), [srOn, srVisible, candles]);
+  const latest = useMemo(() => (latestLevels ? findLatestLevels(candles) : []), [latestLevels, candles]);
   const [indSearch, setIndSearch] = useState(false); // "add indicator" search modal
   const [editId, setEditId] = useState<number | null>(null); // indicator being customised
   const indId = useRef(1 + Math.max(0, ...saved.indicators.map((i) => i.id)));
-
   // Remember the chart setup. Drawings change on every pointer-move while being dragged, so write after a short pause.
   useEffect(() => {
     const t = setTimeout(
-      () => saveChartState({ chartType: type, indicators, crossOn, drawings: store, lastStyle }),
+      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, drawings: store, lastStyle }),
       300,
     );
     return () => clearTimeout(t);
-  }, [type, indicators, crossOn, store, lastStyle]);
+  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, store, lastStyle]);
   // Dragging an existing drawing: idx = which point (null = move the whole drawing)
   const edit = useRef<{ id: number; idx: number | null; slot: number; price: number; orig: Pt[] } | null>(null);
   const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null); // crosshair follows the pointer
@@ -128,7 +159,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   live.current = { plotW, n, onNeedOlder, canLoadOlder, loading };
   const interacted = useRef(false);
   const drag = useRef<{ x: number; y: number; right: number; axis: boolean; lo: number; hi: number; moved: boolean } | null>(null);
-  const prev = useRef<{ first: number | null }>({ first: null });
+  const prev = useRef<{ first: number | null; last: number; n: number }>({ first: null, last: 0, n: 0 });
 
   useEffect(() => {
     const el = wrap.current;
@@ -148,8 +179,15 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     } else if (first < prev.current.first) {
       const k = candles.findIndex((c) => c.ts >= (prev.current.first as number));
       setView((v) => ({ ...v, right: v.right + (k < 0 ? n : k) }));
+    } else if (n > prev.current.n && candles[n - 1].ts > prev.current.last) {
+      // Live candle appended: keep following only if the user was already looking at the latest candle.
+      const added = n - prev.current.n;
+      const was = prev.current.n + RIGHT_PAD;
+      setView((v) => (Math.abs(v.right - was) < 0.5 ? { ...v, right: v.right + added } : v));
     }
     prev.current.first = first;
+    prev.current.last = candles[n - 1].ts;
+    prev.current.n = n;
   }, [candles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Wheel = zoom around the cursor (needs a non-passive native listener).
@@ -293,6 +331,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         const dr = drawings.find((d) => d.id === hit.id)!;
         const pt = ptFromPx(px, py);
         setSel(hit.id);
+        setSelInd(null);
         edit.current = { id: hit.id, idx: hit.idx, slot: slotOfPx(px), price: pt.price, orig: dr.pts.map((q) => ({ ...q })) };
         return;
       }
@@ -383,6 +422,24 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       return;
     }
     setSel(null); // clicked empty space → deselect
+    setSelInd(indicatorAt(px, py));
+  };
+  // Nearest visible indicator line within a few pixels of (px, py), if any.
+  const indicatorAt = (px: number, py: number): string | null => {
+    let best: string | null = null;
+    let bestD = 7;
+    const X = (i: number) => M.left + (i + 0.5 - left) * view.step;
+    for (const ind of indicators) {
+      if (!ind.visible) continue;
+      const vals = series[ind.id];
+      if (!vals) continue;
+      for (let i = Math.max(0, Math.floor(left) - 1); i < Math.min(n - 1, Math.ceil(view.right)); i++) {
+        if (!Number.isFinite(vals[i]) || !Number.isFinite(vals[i + 1])) continue;
+        const dist = distToSeg(px, py, [X(i), pxY({ ts: 0, price: vals[i] }), X(i + 1), pxY({ ts: 0, price: vals[i + 1] })]);
+        if (dist < bestD) { bestD = dist; best = `ma:${ind.id}`; }
+      }
+    }
+    return best;
   };
 
   // Recompute an indicator only when its type/period or the candles change (not when only its colour changes).
@@ -411,7 +468,9 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   }, [series, indicators, crossOn, candles]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickInd = (item: CatalogItem) => {
+    if (item.kind === 'sr') { setSrOn(true); setSrVisible(true); setIndSearch(false); return; }
     const style = { color: PALETTE[(indicators.length + 1) % PALETTE.length], width: 2 };
+    // Moving averages all live under the one "Moving averages" parent, so this adds a line to it.
     setIndicators((l) => [...l, { id: indId.current++, kind: item.kind, period: item.period, style, visible: true }]);
     setIndSearch(false);
   };
@@ -452,13 +511,64 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     lo -= pad; hi += pad;
     if (pr) { lo = pr.lo; hi = pr.hi; }
 
-    const priceH = plotH * (1 - VOL_FRAC) - 8;
+    const glFrac = gainLoss ? GL_FRAC : 0;
+    const macdFrac = macdData ? MACD_FRAC : 0;
+    const priceH = plotH * (1 - VOL_FRAC - glFrac - macdFrac) - 8;
     range.current = { lo, hi, priceH };
     const volBase = M.top + plotH;
     const x = (i: number) => M.left + (i + 0.5 - left) * view.step;
     const y = (p: number) => M.top + ((hi - p) / (hi - lo)) * priceH;
     const yVol = (v: number) => volBase - (v / (vMax || 1)) * plotH * VOL_FRAC;
     const bodyW = Math.max(1, Math.min(14, view.step * 0.7));
+
+    // Gain / Loss pane (between the price chart and the volume bars): same candles, same x scale.
+    const glTop = M.top + priceH + 18;
+    const glH = plotH * glFrac - 18;
+    const glBase = candles[0].o;
+    const pctOf = (c: Candle) => ((c.c - glBase) / glBase) * 100;
+    let glLo = 0, glHi = 0;
+    if (gainLoss) for (const c of vis) { const p = pctOf(c); glLo = Math.min(glLo, p); glHi = Math.max(glHi, p); }
+    if (glHi === glLo) { glHi = 1; glLo = -1; }
+    const glPad = (glHi - glLo) * 0.1;
+    glLo -= glPad; glHi += glPad;
+    const yGl = (p: number) => glTop + ((glHi - p) / (glHi - glLo)) * glH;
+    const gl0 = yGl(0);
+    const glLine = gainLoss ? vis.map((c, k) => `${k ? 'L' : 'M'}${x(i0 + k).toFixed(1)},${yGl(pctOf(c)).toFixed(1)}`).join('') : '';
+    const glArea = gainLoss ? `${glLine}L${x(i0 + vis.length - 1).toFixed(1)},${gl0.toFixed(1)}L${x(i0).toFixed(1)},${gl0.toFixed(1)}Z` : '';
+    const glTicks = [0, 1, 2, 3].map((t) => glLo + ((glHi - glLo) * t) / 3);
+    const sgn = (v: number) => (v > 0 ? '+' : '');
+
+    // MACD pane sits under the Gain / Loss pane (or directly under the price chart).
+    const macdTop = M.top + priceH + 18 + plotH * glFrac;
+    const macdH = plotH * macdFrac - 18;
+    const paneEnd = M.top + plotH * (1 - VOL_FRAC); // volume bars start here
+    const last = Math.min(i1, n - 1);
+    let mLo = 0, mHi = 0;
+    if (macdData) {
+      for (let i = i0; i <= last; i++) {
+        for (const v of [macdData.macd[i], macdData.signal[i], macdData.hist[i]]) {
+          if (Number.isFinite(v)) { mLo = Math.min(mLo, v); mHi = Math.max(mHi, v); }
+        }
+      }
+    }
+    if (mHi === mLo) { mHi = 1; mLo = -1; }
+    const mPad = (mHi - mLo) * 0.1;
+    mLo -= mPad; mHi += mPad;
+    const yM = (v: number) => macdTop + ((mHi - v) / (mHi - mLo)) * macdH;
+    const m0 = yM(0);
+    const mTicks = [0, 1, 2].map((t) => mLo + ((mHi - mLo) * t) / 2);
+    const fmtM = (v: number) => `${sgn(v)}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)}`;
+    const mPath = (arr: number[]) => {
+      let d = '';
+      let on = false;
+      for (let i = i0; i <= last; i++) {
+        const v = arr[i];
+        if (!Number.isFinite(v)) { on = false; continue; }
+        d += `${on ? 'L' : 'M'}${x(i).toFixed(1)},${yM(v).toFixed(1)}`;
+        on = true;
+      }
+      return d;
+    };
 
     const firstVis = candles[Math.max(i0, Math.ceil(left))] ?? vis[0];
     const lastVis = candles[Math.min(i1, n - 1)];
@@ -504,12 +614,39 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
           <span>Vol <b>{fmtVol(shown.v)}</b></span>
           <span>{n.toLocaleString('en-IN')} candles</span>
         </div>
-        {indicators.length > 0 && (
+        {(indicators.length > 0 || srOn) && (
           <div className="ind-legend">
+            {srOn && (
+              <div className={`ind-item${srVisible ? '' : ' off'}`}>
+                <span className="ind-label"><b>Support &amp; Resistance</b></span>
+                <b>{srVisible ? `${levels.length} levels` : ''}</b>
+                <span className="ind-btns">
+                  <button type="button" title={srVisible ? 'Hide' : 'Show'} aria-label={srVisible ? 'Hide' : 'Show'}
+                    onClick={() => setSrVisible((v) => !v)}>{srVisible ? '👁' : '🚫'}</button>
+                  <button type="button" title="Remove" aria-label="Remove" onClick={() => setSrOn(false)}>✕</button>
+                </span>
+              </div>
+            )}
+            {indicators.length > 0 && (() => {
+              const anyOn = indicators.some((i) => i.visible);
+              return (
+                <div className={`ind-item${anyOn ? '' : ' off'}`}>
+                  <span className="ind-label"><b>Moving averages</b></span>
+                  <span className="ind-btns">
+                    <button type="button" title={anyOn ? 'Hide all' : 'Show all'} aria-label={anyOn ? 'Hide all' : 'Show all'}
+                      onClick={() => setIndicators((l) => l.map((i) => ({ ...i, visible: !anyOn })))}>{anyOn ? '👁' : '🚫'}</button>
+                    <button type="button" title="Customize" aria-label="Customize" onClick={() => setEditId(indicators[0].id)}>⚙</button>
+                    <button type="button" title="Remove all" aria-label="Remove all" onClick={() => setIndicators([])}>✕</button>
+                  </span>
+                </div>
+              );
+            })()}
             {indicators.map((ind) => {
               const v = series[ind.id]?.[shownIdx];
+              const key = `ma:${ind.id}`;
               return (
-                <div key={ind.id} className={`ind-item${ind.visible ? '' : ' off'}`}>
+                <div key={key} className={`ind-item ind-child${ind.visible ? '' : ' off'}${key === selInd ? ' sel' : ''}`}
+                  onClick={() => setSelInd(key === selInd ? null : key)}>
                   <i className="ind-dot" style={{ background: ind.style.color }} />
                   <span className="ind-label">{ind.kind.toUpperCase()} {ind.period}</span>
                   <b style={{ color: ind.visible ? ind.style.color : undefined }}>
@@ -555,6 +692,65 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
           </g>
         ))}
 
+        {gainLoss && glH > 24 && (
+          <g pointerEvents="none">
+            <defs>
+              <clipPath id={`${gid}-glup`}><rect x={M.left} y={glTop} width={plotW} height={Math.max(gl0 - glTop, 0)} /></clipPath>
+              <clipPath id={`${gid}-gldn`}><rect x={M.left} y={gl0} width={plotW} height={Math.max(glTop + glH - gl0, 0)} /></clipPath>
+            </defs>
+            <line x1={M.left} x2={M.left + plotW} y1={glTop - 9} y2={glTop - 9} className="chart-grid" />
+            {glTicks.map((t) => (
+              <text key={t} x={M.left + plotW + 8} y={yGl(t) + 4} className="axis">{sgn(t)}{t.toFixed(2)}%</text>
+            ))}
+            <path d={glArea} style={{ fill: 'var(--up)' }} opacity={0.18} clipPath={`url(#${gid}-glup)`} />
+            <path d={glArea} style={{ fill: 'var(--down)' }} opacity={0.18} clipPath={`url(#${gid}-gldn)`} />
+            <path d={glLine} className="line" style={{ stroke: 'var(--up)' }} clipPath={`url(#${gid}-glup)`} />
+            <path d={glLine} className="line" style={{ stroke: 'var(--down)' }} clipPath={`url(#${gid}-gldn)`} />
+            <line x1={M.left} x2={M.left + plotW} y1={gl0} y2={gl0} stroke="var(--ink-2)" strokeDasharray="4 3" />
+            <text x={M.left + 56} y={glTop + 12} className="axis">
+              Gain / Loss {sgn(pctOf(candles[shownIdx]))}{pctOf(candles[shownIdx]).toFixed(2)}%
+            </text>
+          </g>
+        )}
+
+        {macdData && macdH > 24 && (
+          <g pointerEvents="none">
+            <line x1={M.left} x2={M.left + plotW} y1={macdTop - 9} y2={macdTop - 9} className="chart-grid" />
+            {mTicks.map((t) => (
+              <text key={t} x={M.left + plotW + 8} y={yM(t) + 4} className="axis">{fmtM(t)}</text>
+            ))}
+            <g clipPath={`url(#${gid}-clip)`}>
+              {vis.map((c, k) => {
+                const v = macdData.hist[i0 + k];
+                if (!Number.isFinite(v)) return null;
+                return (
+                  <rect key={`mh${c.ts}`} x={x(i0 + k) - bodyW / 2} y={Math.min(yM(v), m0)} width={bodyW}
+                    height={Math.max(1, Math.abs(yM(v) - m0))} style={{ fill: v >= 0 ? 'var(--up)' : 'var(--down)' }} opacity={0.55} />
+                );
+              })}
+              <line x1={M.left} x2={M.left + plotW} y1={m0} y2={m0} stroke="var(--ink-2)" strokeDasharray="4 3" />
+              <path d={mPath(macdData.macd)} className="line" style={{ stroke: 'var(--line)' }} />
+              <path d={mPath(macdData.signal)} className="line" style={{ stroke: '#f59e0b' }} />
+            </g>
+            <text x={M.left + 56} y={macdTop + 12} className="axis">
+              MACD 12, 26, 9
+              {Number.isFinite(macdData.macd[shownIdx]) && (
+                <>
+                  <tspan dx={8} style={{ fill: 'var(--line)' }}>{fmtM(macdData.macd[shownIdx])}</tspan>
+                  {Number.isFinite(macdData.signal[shownIdx]) && (
+                    <tspan dx={8} style={{ fill: '#f59e0b' }}>{fmtM(macdData.signal[shownIdx])}</tspan>
+                  )}
+                  {Number.isFinite(macdData.hist[shownIdx]) && (
+                    <tspan dx={8} style={{ fill: macdData.hist[shownIdx] >= 0 ? 'var(--up)' : 'var(--down)' }}>
+                      {fmtM(macdData.hist[shownIdx])}
+                    </tspan>
+                  )}
+                </>
+              )}
+            </text>
+          </g>
+        )}
+
         <g clipPath={`url(#${gid}-clip)`}>
           {vis.map((c, k) => (
             <rect key={`v${c.ts}`} x={x(i0 + k) - Math.max(0.5, bodyW / 2)} y={yVol(c.v)} width={Math.max(1, bodyW)}
@@ -582,6 +778,60 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
             })
           )}
 
+          {[...levels, ...latest].map((lv) => {
+            const yy = y(lv.price);
+            const col = lv.kind === 'support' ? 'var(--up)' : 'var(--down)';
+            return (
+              <g key={`sr${lv.kind}${lv.price}`} pointerEvents="none">
+                <line x1={M.left} x2={M.left + plotW} y1={yy} y2={yy} stroke={col} strokeWidth={1.5} strokeDasharray="6 4" opacity={0.75} />
+                <text x={M.left + 6} y={yy - 4} fill={col} fontSize={11}>
+                  {lv.kind === 'support' ? 'S' : 'R'} {fmtNum(lv.price)}{lv.touches > 1 ? ` · ${lv.touches} touches` : ''}
+                </text>
+              </g>
+            );
+          })}
+
+          {bigCandles.filter((b) => b.i >= i0 && b.i <= i1).map((b) => {
+            const c = candles[b.i];
+            const cx = x(b.i);
+            const buy = b.dir > 0;
+            const cy = buy ? y(c.l) + 6 : y(c.h) - 6;
+            const pts = buy
+              ? `${cx},${cy} ${cx - 6},${cy + 11} ${cx + 6},${cy + 11}`
+              : `${cx},${cy} ${cx - 6},${cy - 11} ${cx + 6},${cy - 11}`;
+            return (
+              <g key={`bc${b.i}`}>
+                <polygon points={pts} style={{ fill: buy ? bcSet.buyColor : bcSet.sellColor }}>
+                  <title>{`${buy ? 'BUY' : 'SELL'} · power candle · ${fmtDate(c.ts, intraday, true)}`}</title>
+                </polygon>
+                {bcSet.labels && (
+                  <text x={cx} y={buy ? cy + 23 : cy - 15} textAnchor="middle" fontSize={10} fontWeight={700}
+                    style={{ fill: buy ? bcSet.buyColor : bcSet.sellColor }}>{buy ? 'BUY' : 'SELL'}</text>
+                )}
+              </g>
+            );
+          })}
+
+          {openBreaks.filter((b) => b.i >= i0 && b.i <= i1).map((b) => {
+            const c = candles[b.i];
+            const cx = x(b.i);
+            const buy = b.dir > 0;
+            const cy = buy ? y(c.l) + 6 : y(c.h) - 6;
+            const pts = buy
+              ? `${cx},${cy} ${cx - 6},${cy + 11} ${cx + 6},${cy + 11}`
+              : `${cx},${cy} ${cx - 6},${cy - 11} ${cx + 6},${cy - 11}`;
+            const col = buy ? bcSet.buyColor : bcSet.sellColor;
+            return (
+              <g key={`ob${b.i}`}>
+                <polygon points={pts} style={{ fill: col }}>
+                  <title>{`${buy ? 'BUY' : 'SELL'} · open candle breakout · ${fmtDate(c.ts, intraday, true)}`}</title>
+                </polygon>
+                <text x={cx} y={buy ? cy + 23 : cy - 15} textAnchor="middle" fontSize={10} fontWeight={700}
+                  style={{ fill: col }}>{buy ? 'ORB BUY' : 'ORB SELL'}</text>
+              </g>
+            );
+          })}
+
           {indicators.filter((ind) => ind.visible).map((ind) => {
             const vals = series[ind.id];
             if (!vals) return null;
@@ -594,7 +844,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
             }
             return (
               <path key={ind.id} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round"
-                style={{ stroke: ind.style.color, strokeWidth: ind.style.width }} />
+                style={{ stroke: ind.style.color, strokeWidth: ind.style.width + (`ma:${ind.id}` === selInd ? 1.5 : 0) }} />
             );
           })}
           {crosses.filter((c) => c.i >= i0 && c.i <= i1).map((c) => {
@@ -662,7 +912,11 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         )}
 
         {mouse && (() => {
+          const inMacd = !!macdData && macdH > 24 && mouse.y >= macdTop - 9 && mouse.y < paneEnd; // over the MACD pane
+          const inGl = gainLoss && glH > 24 && mouse.y >= glTop - 9 && mouse.y < (macdData ? macdTop - 9 : paneEnd); // over Gain / Loss
+          const mval = mHi - ((mouse.y - macdTop) / macdH) * (mHi - mLo);
           const price = hi - ((mouse.y - M.top) / priceH) * (hi - lo);
+          const pct = glHi - ((mouse.y - glTop) / glH) * (glHi - glLo);
           const ts = tsOfSlot(slotOfPx(mouse.x));
           return (
             <g pointerEvents="none">
@@ -670,7 +924,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
               <line x1={M.left} x2={M.left + plotW} y1={mouse.y} y2={mouse.y} className="crosshair" />
               <g transform={`translate(${M.left + plotW + 2},${mouse.y - 9})`}>
                 <rect width={M.right - 4} height={18} rx={4} className="pill pill-hover" />
-                <text x={(M.right - 4) / 2} y={13} textAnchor="middle" className="pill-text">{fmtNum(price)}</text>
+                <text x={(M.right - 4) / 2} y={13} textAnchor="middle" className="pill-text">{inGl ? `${sgn(pct)}${pct.toFixed(2)}%` : inMacd ? fmtM(mval) : fmtNum(price)}</text>
               </g>
               <g transform={`translate(${clamp(mouse.x - 50, 0, M.left + plotW - 100)},${size.h - 22})`}>
                 <rect width={100} height={18} rx={4} className="pill pill-hover" />
@@ -690,7 +944,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         <>
         <ChartTypeSelect value={type} onChange={setType} />
         <button type="button" className="tv-latest" onClick={() => setIndSearch(true)} disabled={!n}
-          title="Add indicator">ƒx Indicators{indicators.length ? ` (${indicators.length})` : ''}</button>
+          title="Add indicator">ƒx Indicators{indicators.length + (srOn ? 1 : 0) ? ` (${indicators.length + (srOn ? 1 : 0)})` : ''}</button>
         {pr && (
           <button type="button" className="tv-latest" onClick={() => setPr(null)} title="Auto-fit price scale">Auto</button>
         )}
@@ -701,6 +955,38 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         </>,
         toolbarSlot,
       )}
+      {signalsSlot && createPortal(
+        <>
+          <MenuItem icon={ICONS.candle} label="Power Candles" hint="Big body, small tails · Buy / Sell"
+            role="switch" active={bcOn} trailing={<Switch on={bcOn} />}
+            onClick={() => { setBcOn(!bcOn); if (!bcOn) setBcVisible(true); }} />
+          {bcOn && (
+            <div className="mi-sub">
+              <span>{bcVisible ? `${bigCandles.filter((b) => b.dir > 0).length} buy · ${bigCandles.filter((b) => b.dir < 0).length} sell` : 'Hidden'}</span>
+              <span className="mi-actions">
+                <button type="button" title={bcVisible ? 'Hide' : 'Show'} aria-label={bcVisible ? 'Hide' : 'Show'}
+                  onClick={() => setBcVisible((v) => !v)}>{bcVisible ? '👁' : '🚫'}</button>
+                <button type="button" title="Customize" aria-label="Customize" onClick={() => setBcEdit(true)}>⚙</button>
+              </span>
+            </div>
+          )}
+          <MenuItem icon={ICONS.candle} label="Open Candle Breakout" hint="Close beyond first candle of the day · Buy / Sell (intraday)"
+            role="switch" active={obOn} trailing={<Switch on={obOn} />}
+            onClick={() => { setObOn(!obOn); if (!obOn) setObVisible(true); }} />
+          {obOn && (
+            <div className="mi-sub">
+              <span>{!intraday ? 'Intraday intervals only' : obVisible ? `${openBreaks.filter((b) => b.dir > 0).length} buy · ${openBreaks.filter((b) => b.dir < 0).length} sell` : 'Hidden'}</span>
+              <span className="mi-actions">
+                <button type="button" title={obVisible ? 'Hide' : 'Show'} aria-label={obVisible ? 'Hide' : 'Show'}
+                  onClick={() => setObVisible((v) => !v)}>{obVisible ? '👁' : '🚫'}</button>
+              </span>
+            </div>
+          )}
+        </>,
+        signalsSlot,
+      )}
+      <PowerCandleSettings open={bcEdit} settings={bcSet} onClose={() => setBcEdit(false)}
+        onApply={setBcSet} />
       <IndicatorSearch open={indSearch} onClose={() => setIndSearch(false)} onPick={pickInd} />
       <IndicatorSettings
         indicators={indicators}

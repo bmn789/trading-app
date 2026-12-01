@@ -1,0 +1,19 @@
+---
+import Nav from '../components/Nav.astro';
+import Dashboard from '../components/Dashboard';
+import '../styles/stocks.css';
+---
+
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<title>Dashboard – Paper trading</title>
+</head>
+<body class="m-0 min-h-full bg-canvas text-sm text-ink">
+	<Nav />
+	<Dashboard client:only="react" />
+</body>
+</html>

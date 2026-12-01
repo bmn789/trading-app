@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { IndStockApi, type Candle } from '../lib/indStockApi';
+import { applyTick, type Tick } from '../lib/liveCandle';
+import { useLiveTicks } from '../lib/useLiveTicks';
 import StockChart from './StockChart';
 import StockSearch, { type Stock } from './StockSearch';
+import RightMenu from './RightMenu';
 import { INTERVALS, loadChartState, saveChartState } from '../lib/chartStore';
 
 const DAY = 86400000;
@@ -36,6 +39,24 @@ export default function StockHistory() {
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const busy = useRef(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null); // header spot where the chart puts its controls
+  // Gain / Loss pane inside the chart.
+  const [glOn, setGlOn] = useState(saved.glOn);
+  const onGainLoss = (on: boolean) => {
+    setGlOn(on);
+    saveChartState({ glOn: on });
+  };
+  const [macdOn, setMacdOn] = useState(saved.macdOn);
+  const onMacd = (on: boolean) => {
+    setMacdOn(on);
+    saveChartState({ macdOn: on });
+  };
+  const [lsrOn, setLsrOn] = useState(saved.lsrOn);
+  const onLevels = (on: boolean) => {
+    setLsrOn(on);
+    saveChartState({ lsrOn: on });
+  };
+  const [signalsActive, setSignalsActive] = useState(false);
+  const [signalsSlot, setSignalsSlot] = useState<HTMLElement | null>(null); // right-menu Signals panel
 
   // One request per call: either the first window, or the window just before the oldest one.
   const run = async (q: Loaded, end: number, existing: Candle[]) => {
@@ -101,7 +122,25 @@ export default function StockHistory() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const canLoadOlder = !!loaded && windowStart != null && windowStart > FLOOR && !exhausted;
+  // Live ticks from the provider WebSocket (via /api/stocks/live), folded into the last candle.
+  // Buffered and flushed ~4x/second so a busy stock doesn't re-render the chart on every tick.
+  const pending = useRef<Tick[]>([]);
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const { live } = useLiveTicks(loaded?.stock.code ?? null, (t) => pending.current.push(t));
+  useEffect(() => {
+    pending.current = [];
+    const id = window.setInterval(() => {
+      const ticks = pending.current;
+      const q = loadedRef.current;
+      if (!ticks.length || !q) return;
+      pending.current = [];
+      setCandles((prev) => ticks.reduce((cs, t) => applyTick(cs, t, q.interval), prev));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [loaded]);
+
+  const canLoadOlder =!!loaded && windowStart != null && windowStart > FLOOR && !exhausted;
   // Called by the chart when the user scrolls to the left edge of the loaded data.
   const latest = useRef({ loaded, windowStart, candles });
   latest.current = { loaded, windowStart, candles };
@@ -112,6 +151,8 @@ export default function StockHistory() {
 
   return (
     <div className="tv">
+      <div className="tv-row">
+      <div className="tv-main">
       <div className="tv-bar">
         <button type="button" className="search-btn" onClick={() => setSearchOpen(true)}>
           <span aria-hidden>🔍</span> {stock ? stock.name : 'Search stock'}
@@ -121,6 +162,7 @@ export default function StockHistory() {
         <select value={interval} onChange={(e) => onInterval(e.target.value)} aria-label="Interval">
           {INTERVALS.map((i) => <option key={i}>{i}</option>)}
         </select>
+        {live && <span className="live-badge" title="Receiving live prices">● LIVE</span>}
         <div ref={setSlot} className="flex items-center gap-2" />
         {message && <span className={`bar-msg ${message.type === 'err' ? 'msg-err' : 'msg-ok'}`}>{message.text}</span>}
       </div>
@@ -134,7 +176,16 @@ export default function StockHistory() {
         title={loaded ? `${loaded.stock.name} · ${loaded.interval}` : undefined}
         drawKey={loaded?.stock.code}
         toolbarSlot={slot}
+        signalsSlot={signalsSlot}
+        onSignalsActive={setSignalsActive}
+        gainLoss={glOn}
+        macd={macdOn}
+        latestLevels={lsrOn}
       />
+      </div>
+      <RightMenu gainLoss={glOn} onGainLoss={onGainLoss} macd={macdOn} onMacd={onMacd} levels={lsrOn} onLevels={onLevels} onSignalsSlot={setSignalsSlot} signalsActive={signalsActive}
+        stock={loaded?.stock ?? null} price={candles.length ? candles[candles.length - 1].c : null} />
+      </div>
 
       <StockSearch open={searchOpen} onClose={() => setSearchOpen(false)} onSelect={onSelect} />
     </div>

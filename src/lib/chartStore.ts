@@ -2,6 +2,7 @@ import type { ChartType } from '../components/ChartTypeSelect';
 import type { Indicator } from '../components/IndicatorModals';
 import type { Stock } from '../components/StockSearch';
 import { PALETTE, type Style } from '../components/StyleControls';
+import { POWER_DEFAULTS, type PowerSettings } from './candlePatterns';
 
 export const INTERVALS = [
   '1minute', '2minute', '3minute', '4minute', '5minute', '10minute', '15minute', '30minute',
@@ -16,8 +17,18 @@ export type SavedChart = {
   stock: Stock | null;
   interval: string;
   chartType: ChartType;
-  indicators: Indicator[];
+  indicators: Indicator[]; // moving-average lines (all live under one "Moving averages" parent)
   crossOn: boolean;
+  srOn: boolean; // auto support / resistance indicator added to the chart
+  srVisible: boolean;
+  glOn: boolean; // Gain / Loss pane under the price chart
+  macdOn: boolean; // MACD pane under the price chart
+  lsrOn: boolean; // latest support / resistance lines (max two, from the newest price)
+  bcOn: boolean; // big-candle (small tails) indicator added to the chart
+  bcVisible: boolean;
+  bcSettings: PowerSettings;
+  obOn: boolean; // open-candle breakout signal
+  obVisible: boolean;
   drawings: Record<string, Drawing[]>; // per scrip code
   lastStyle: Style;
 };
@@ -30,6 +41,16 @@ const defaults = (): SavedChart => ({
   chartType: 'candle',
   indicators: [],
   crossOn: true,
+  srOn: false,
+  srVisible: true,
+  glOn: false,
+  macdOn: false,
+  lsrOn: false,
+  bcOn: false,
+  bcVisible: true,
+  bcSettings: { ...POWER_DEFAULTS },
+  obOn: false,
+  obVisible: true,
   drawings: {},
   lastStyle: { color: PALETTE[0], width: 2 },
 });
@@ -59,6 +80,33 @@ export function loadChartState(): SavedChart {
     if (raw.chartType === 'line' || raw.chartType === 'candle') out.chartType = raw.chartType;
     if (Array.isArray(raw.indicators)) out.indicators = raw.indicators.filter(isIndicator);
     if (typeof raw.crossOn === 'boolean') out.crossOn = raw.crossOn;
+    if (typeof raw.srOn === 'boolean') out.srOn = raw.srOn;
+    if (typeof raw.srVisible === 'boolean') out.srVisible = raw.srVisible;
+    if (typeof raw.glOn === 'boolean') out.glOn = raw.glOn;
+    if (typeof raw.macdOn === 'boolean') out.macdOn = raw.macdOn;
+    if (typeof raw.lsrOn === 'boolean') out.lsrOn = raw.lsrOn;
+    if (typeof raw.bcOn === 'boolean') out.bcOn = raw.bcOn;
+    if (typeof raw.bcVisible === 'boolean') out.bcVisible = raw.bcVisible;
+    if (typeof raw.obOn === 'boolean') out.obOn = raw.obOn;
+    if (typeof raw.obVisible === 'boolean') out.obVisible = raw.obVisible;
+    if (isObj(raw.bcSettings)) {
+      const s = raw.bcSettings;
+      const d = POWER_DEFAULTS;
+      const num = (v: unknown, def: number, lo: number, hi: number) =>
+        typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
+      const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
+      const col = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def);
+      out.bcSettings = {
+        bodyMult: num(s.bodyMult, d.bodyMult, 0.5, 20),
+        maxTail: num(s.maxTail, d.maxTail, 0, 100),
+        avgBars: Math.floor(num(s.avgBars, d.avgBars, 2, 200)),
+        showBuy: bool(s.showBuy, d.showBuy),
+        showSell: bool(s.showSell, d.showSell),
+        labels: bool(s.labels, d.labels),
+        buyColor: col(s.buyColor, d.buyColor),
+        sellColor: col(s.sellColor, d.sellColor),
+      };
+    }
     if (isObj(raw.drawings)) {
       for (const [code, list] of Object.entries(raw.drawings)) {
         if (Array.isArray(list)) out.drawings[code] = list.filter(isDrawing);

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import StyleControls, { type Style } from './StyleControls';
+import { POWER_DEFAULTS, type PowerSettings } from '../lib/candlePatterns';
 
 export type Indicator = { id: number; kind: 'sma' | 'ema'; period: number; style: Style; visible: boolean };
 
-export type CatalogItem = { kind: 'sma' | 'ema'; period: number; name: string; keywords: string };
+export type CatalogItem = { kind: 'sma' | 'ema' | 'sr'; period: number; name: string; keywords: string };
 
 // What the search modal offers. Each entry carries sensible defaults (type + period).
 export const CATALOG: CatalogItem[] = [
+  { kind: 'sr', period: 0, name: 'Auto Support & Resistance', keywords: 'support resistance sr levels auto pivot' },
   { kind: 'sma', period: 20, name: 'Simple Moving Average (SMA)', keywords: 'sma moving average simple ma' },
   { kind: 'ema', period: 20, name: 'Exponential Moving Average (EMA)', keywords: 'ema moving average exponential ma' },
   { kind: 'sma', period: 50, name: 'SMA 50 · medium trend', keywords: 'sma 50 moving average ma medium' },
@@ -65,12 +67,94 @@ export function IndicatorSearch({
             <li key={`${c.kind}${c.period}`} className={i === active ? 'active' : ''}
               onMouseEnter={() => setActive(i)} onClick={() => onPick(c)}>
               <span className="nm">{c.name}</span>
-              <span className="tag">{c.kind.toUpperCase()}</span>
-              <span className="cd">period {c.period}</span>
+              <span className="tag">{c.kind === 'sr' ? 'S/R' : c.kind.toUpperCase()}</span>
+              <span className="cd">{c.kind === 'sr' ? 'auto' : `period ${c.period}`}</span>
             </li>
           ))}
         </ul>
         <div className="modal-foot">↑↓ to navigate · Enter to add · Esc to close</div>
+      </div>
+    </div>
+  );
+}
+
+// Number box that lets the text be emptied while typing; only valid in-range values reach `onChange`.
+function NumField({ value, min, max, step = 1, onChange }: {
+  value: number; min: number; max: number; step?: number; onChange: (v: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input type="number" min={min} max={max} step={step} value={draft ?? value}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const n = Number(e.target.value);
+        if (e.target.value !== '' && Number.isFinite(n) && n >= min && n <= max) onChange(n);
+      }}
+      onBlur={() => setDraft(null)} />
+  );
+}
+
+/** Modal: customise the Power Candles indicator (size of the candle, tail limit, signals, colours). */
+export function PowerCandleSettings({
+  open,
+  settings,
+  onApply,
+  onClose,
+}: {
+  open: boolean;
+  settings: PowerSettings;
+  onApply: (s: PowerSettings) => void;
+  onClose: () => void;
+}) {
+  // Edits stay in a draft until Apply is pressed; Cancel / Esc / clicking outside throws them away.
+  const [s, setDraft] = useState(settings);
+  useEffect(() => { if (open) setDraft(settings); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onChange = (patch: Partial<PowerSettings>) => setDraft((d) => ({ ...d, ...patch }));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Power Candles settings"
+        onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-title">Power Candles</div>
+        <div className="set-body">
+          <label className="set-row" title="Body must be at least this many times the average body">
+            Min body size (× average)
+            <NumField value={s.bodyMult} min={0.5} max={20} step={0.1} onChange={(bodyMult) => onChange({ bodyMult })} />
+          </label>
+          <label className="set-row" title="Each tail may be at most this % of the candle's full high-low range. 100 = tails don't matter">
+            Max tail size (% of range, 100 = ignore)
+            <NumField value={s.maxTail} min={0} max={100} step={1} onChange={(maxTail) => onChange({ maxTail })} />
+          </label>
+          <label className="set-row" title="Candles used to work out the average body">
+            Average over (candles)
+            <NumField value={s.avgBars} min={2} max={200} onChange={(avgBars) => onChange({ avgBars: Math.floor(avgBars) })} />
+          </label>
+          <label className="set-row set-check">
+            <input type="checkbox" checked={s.showBuy} onChange={(e) => onChange({ showBuy: e.target.checked })} />
+            Show buy signals
+            <input type="color" value={s.buyColor} onChange={(e) => onChange({ buyColor: e.target.value })} />
+          </label>
+          <label className="set-row set-check">
+            <input type="checkbox" checked={s.showSell} onChange={(e) => onChange({ showSell: e.target.checked })} />
+            Show sell signals
+            <input type="color" value={s.sellColor} onChange={(e) => onChange({ sellColor: e.target.value })} />
+          </label>
+          <label className="set-row set-check">
+            <input type="checkbox" checked={s.labels} onChange={(e) => onChange({ labels: e.target.checked })} />
+            Show BUY / SELL text
+          </label>
+        </div>
+        <div className="set-foot">
+          <button type="button" onClick={() => onChange({ ...POWER_DEFAULTS })}>Reset</button>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={() => { onApply(s); onClose(); }}>Apply</button>
+        </div>
       </div>
     </div>
   );
@@ -106,7 +190,22 @@ export function IndicatorSettings({
     return () => window.removeEventListener('keydown', onKey);
   }, [ind, onClose]);
 
+  // Text being typed in the period box (null = show the real period). Lets the box be emptied while typing.
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [editId]);
+
   if (!ind) return null;
+
+  const typePeriod = (text: string) => {
+    setDraft(text);
+    const n = Math.floor(Number(text));
+    if (text !== '' && n >= 1) onChange({ period: Math.min(1000, n) });
+  };
+  const commitPeriod = () => {
+    const n = Math.floor(Number(draft));
+    if (draft !== null) onChange({ period: draft === '' || !(n >= 1) ? 1 : Math.min(1000, n) });
+    setDraft(null);
+  };
 
   return (
     <div className="modal-backdrop" onMouseDown={onClose}>
@@ -131,8 +230,8 @@ export function IndicatorSettings({
           </label>
           <label className="set-row">
             Period
-            <input type="number" min={1} max={1000} value={ind.period}
-              onChange={(e) => onChange({ period: Math.min(1000, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })} />
+            <input type="number" min={1} max={1000} value={draft ?? ind.period}
+              onChange={(e) => typePeriod(e.target.value)} onBlur={commitPeriod} />
           </label>
           <div className="set-row">
             Colour &amp; thickness

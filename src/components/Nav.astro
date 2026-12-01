@@ -1,0 +1,17 @@
+---
+const links = [
+	{ href: '/', label: 'Home' },
+	{ href: '/stocks', label: 'Chart' },
+	{ href: '/dashboard', label: 'Dashboard' },
+];
+const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+---
+
+<nav class="site-nav" aria-label="Main">
+	<a class="brand" href="/">Trading APIs</a>
+	{links.map((l) => (
+		<a href={l.href} class:list={['nav-link', { active: path === l.href }]} aria-current={path === l.href ? 'page' : undefined}>
+			{l.label}
+		</a>
+	))}
+</nav>
