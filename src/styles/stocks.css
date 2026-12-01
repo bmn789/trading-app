@@ -1,3 +1,7 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
 /*
  * Stocks page styling. Everything is Tailwind: colours come from the theme tokens in tailwind.config.js
  * (canvas, surface, ink, muted, accent, edge, up, down, grid …) and the rules below are built with @apply.
