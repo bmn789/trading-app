@@ -576,8 +576,8 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     const lastAll = candles[n - 1];
     const lastTone = lastAll.c >= lastAll.o ? 'up' : 'down';
 
-    const yTicks = Array.from({ length: 6 }, (_, i) => lo + ((hi - lo) * i) / 5);
-    const everyBars = Math.max(1, Math.round(130 / view.step));
+    const yTicks = Array.from({ length: 11 }, (_, i) => lo + ((hi - lo) * i) / 10);
+    const everyBars = Math.max(1, Math.round(65 / view.step));
     const xTicks: number[] = [];
     for (let i = Math.ceil(i0 / everyBars) * everyBars; i <= i1; i += everyBars) {
       const px = x(i);
@@ -679,16 +679,16 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
           </linearGradient>
         </defs>
 
-        {yTicks.map((t) => (
+        {yTicks.map((t, k) => (
           <g key={t}>
             <line x1={M.left} x2={M.left + plotW} y1={y(t)} y2={y(t)} className="chart-grid" />
-            <text x={M.left + plotW + 8} y={y(t) + 4} className="axis">{fmtNum(t)}</text>
+            {k % 2 === 0 && <text x={M.left + plotW + 8} y={y(t) + 4} className="axis">{fmtNum(t)}</text>}
           </g>
         ))}
-        {xTicks.map((i) => (
+        {xTicks.map((i, k) => (
           <g key={i}>
             <line x1={x(i)} x2={x(i)} y1={M.top} y2={volBase} className="chart-grid chart-grid-v" />
-            <text x={x(i)} y={size.h - 8} textAnchor="middle" className="axis">{fmtDate(candles[i].ts, intraday)}</text>
+            {k % 2 === 0 && <text x={x(i)} y={size.h - 8} textAnchor="middle" className="axis">{fmtDate(candles[i].ts, intraday)}</text>}
           </g>
         ))}
 

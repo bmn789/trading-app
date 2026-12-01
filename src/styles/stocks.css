@@ -162,17 +162,11 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .live-badge { color: #16a34a; font-size: 11px; font-weight: 600; letter-spacing: .04em; animation: live-pulse 2s ease-in-out infinite; }
 @keyframes live-pulse { 50% { opacity: .45; } }
 
-/* Site nav + home page */
+/* Site nav */
 .site-nav { @apply flex items-center gap-1 border-b border-edge bg-surface px-3 py-1.5; }
 .site-nav .brand { @apply mr-3 font-bold text-ink no-underline; }
 .site-nav .nav-link { @apply rounded-md px-3 py-1 text-muted no-underline hover:bg-canvas hover:text-ink; }
 .site-nav .nav-link.active { @apply bg-ink text-surface; }
-.home { @apply mx-auto max-w-3xl px-4 py-12; }
-.home h1 { @apply m-0 text-3xl font-bold; }
-.home p { @apply mb-6 mt-1 text-muted; }
-.home-cards { @apply grid gap-4 sm:grid-cols-2; }
-.home-card { @apply flex flex-col gap-1 rounded-xl border border-edge bg-surface p-5 text-ink no-underline shadow-sm hover:border-ink; }
-.home-card span { @apply text-muted; }
 
 /* Page shell: nav on top, content fills the rest */
 .page-col { display: flex; flex-direction: column; height: 100dvh; }
@@ -186,6 +180,7 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .rm-rail { width: 48px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; background: var(--bg); }
 .rm-toggle { width: 28px; height: 28px; padding: 0; border-radius: 8px; line-height: 1; }
 .rm-tab { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 36px; padding: 10px 0; border: 1px solid transparent; border-radius: 10px; background: transparent; color: var(--ink-2); font-weight: 600; font-size: 12px; cursor: pointer; }
+.rm-tab { text-decoration: none; }
 .rm-tab span { writing-mode: vertical-rl; }
 .rm-tab:hover { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .rm-tab.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }

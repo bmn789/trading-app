@@ -99,6 +99,7 @@ export default function RightMenu({
           <button key={t.id} type="button" className={`rm-tab${open && tab === t.id ? ' on' : ''}`}
             onClick={() => pick(t.id)} title={t.label}>{t.icon}<span>{t.label}</span>{dots[t.id] && <i className="rm-dot" aria-label="Active" />}</button>
         ))}
+        <a className="rm-tab" href="/" title="Go to dashboard">{ICONS.dashboard}<span>Dashboard</span></a>
       </div>
     </aside>
   );

@@ -46,7 +46,7 @@ export function marketOpen(ms = Date.now()): boolean {
   const m = istMinutes(ms);
   return m >= OPEN_MIN && m < CLOSE_MIN;
 }
-const CLOSED: Result = { ok: false, error: 'Market is closed. Selling is allowed Mon–Fri, 9:15 AM–3:30 PM IST.' };
+const CLOSED: Result = { ok: false, error: 'Market is closed. Trading is allowed Mon–Fri, 9:15 AM–3:30 PM IST.' };
 
 let cache: Paper | null = null;
 const listeners = new Set<() => void>();
@@ -97,7 +97,7 @@ const badInput = (qty: number, price: number): Result | null => {
 
 /** Delivery buy / sell. */
 export function placeOrder(side: 'BUY' | 'SELL', stock: { code: string; name: string }, qty: number, price: number): Result {
-  if (side === 'SELL' && !marketOpen()) return CLOSED;
+  if (!marketOpen()) return CLOSED;
   const bad = badInput(qty, price);
   if (bad) return bad;
   const p = get();

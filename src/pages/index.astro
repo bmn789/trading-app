@@ -1,5 +1,6 @@
 ---
 import Nav from '../components/Nav.astro';
+import Dashboard from '../components/Dashboard';
 import '../styles/stocks.css';
 ---
 
@@ -9,23 +10,10 @@ import '../styles/stocks.css';
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-	<title>Trading APIs</title>
+	<title>Dashboard – Paper trading</title>
 </head>
 <body class="m-0 min-h-full bg-canvas text-sm text-ink">
 	<Nav />
-	<main class="home">
-		<h1>Trading APIs</h1>
-		<p>Pick a tool to get started.</p>
-		<div class="home-cards">
-			<a class="home-card" href="/stocks">
-				<strong>📈 Chart</strong>
-				<span>Candlestick history, indicators, drawings and live prices.</span>
-			</a>
-			<a class="home-card" href="/dashboard">
-				<strong>💼 Dashboard</strong>
-				<span>Paper trading with ₹1 lakh of fake money: holdings, profit and loss.</span>
-			</a>
-		</div>
-	</main>
+	<Dashboard client:only="react" />
 </body>
 </html>

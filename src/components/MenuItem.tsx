@@ -11,6 +11,7 @@ export const ICONS = {
   signals: svg(<path d="M3 12h4l2.5-6 4 12 2.5-6H21" />),
   macd: svg(<><path d="M5 14v4M9 11v7M13 15v3M17 8v10M21 12v6" /><path d="M3 10c3-6 6 2 9-1s6-4 9 0" /></>),
   levels: svg(<><path d="M3 7h18M3 17h18" strokeDasharray="3 3" /><path d="M12 9v6M9.5 11.5L12 9l2.5 2.5" /></>),
+  dashboard: svg(<><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="4" rx="1" /><rect x="13" y="10" width="7" height="10" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /></>),
   candle: svg(<><path d="M12 3v4M12 17v4" /><rect x="8" y="7" width="8" height="10" rx="1" /></>),
 };
 

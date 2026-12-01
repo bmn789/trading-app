@@ -80,7 +80,7 @@ export default function TradePanel({ stock, price }: { stock: { code: string; na
         </>
       )}
 
-      <a className="tp-link" href="/dashboard">Open dashboard · full history →</a>
+      <a className="tp-link" href="/">Open dashboard · full history →</a>
     </div>
   );
 }
