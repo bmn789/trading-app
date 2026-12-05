@@ -14,6 +14,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   const [qty, setQty] = useState('1');
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
+  const [busy, setBusy] = useState(false);
 
   if (!stock) return null;
   const held = paper.positions.find((p) => p.code === stock.code)?.qty ?? 0;
@@ -29,9 +30,11 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
     setError('');
     setDone('');
   };
-  const submit = () => {
-    if (!side || price == null) return;
-    const r = intraday ? openShort(stock, n, price) : placeOrder(side, stock, n, price);
+  const submit = async () => {
+    if (!side || price == null || busy) return;
+    setBusy(true);
+    const r = await (intraday ? openShort(stock, n, price) : placeOrder(side, stock, n, price));
+    setBusy(false);
     if (!r.ok) return setError(r.error);
     setDone(`${intraday ? 'Intraday sold' : side === 'BUY' ? 'Bought' : 'Sold'} ${n} × ${stock.name} @ ${inr(price)}`);
     setError('');
@@ -90,7 +93,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
             </div>
             <div className="set-foot">
               <button type="button" className="btn-ghost" onClick={() => setSide(null)}>Cancel</button>
-              <button type="button" className={side === 'BUY' ? 'buy' : 'sell'} onClick={submit}>
+              <button type="button" className={side === 'BUY' ? 'buy' : 'sell'} disabled={busy} onClick={submit}>
                 Confirm {side === 'BUY' ? 'Buy' : intraday ? 'Intraday Sell' : 'Sell'}
               </button>
             </div>

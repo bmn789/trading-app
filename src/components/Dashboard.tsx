@@ -13,7 +13,7 @@ const pct = (n: number) => `${sign(n)}${Math.abs(n).toFixed(2)}%`;
 const signedNum = (n: number) => `${sign(n)}${Math.abs(n).toFixed(2)}`;
 const signed = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`;
 
-/** Link to the chart page with this stock preselected (the chart restores its last stock from localStorage). */
+/** Link to the chart page with this stock preselected (the chart restores its last stock from the server). */
 function StockLink({ code, name }: { code: string; name: string }) {
   return (
     <a href="/stocks" className="stock-link" title={`Open ${name} chart`}

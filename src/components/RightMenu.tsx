@@ -7,11 +7,13 @@ type Tab = 'trade' | 'charts' | 'signals';
 const KEY = 'rightmenu.v1';
 
 const load = (): { open: boolean; tab: Tab } => {
+  // On phones the panel is a sheet over the chart, so start collapsed.
+  const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && typeof v.open === 'boolean' && (v.tab === 'trade' || v.tab === 'charts' || v.tab === 'signals')) return v;
+    if (v && typeof v.open === 'boolean' && (v.tab === 'trade' || v.tab === 'charts' || v.tab === 'signals')) return mobile ? { ...v, open: false } : v;
   } catch { /* ignore */ }
-  return { open: true, tab: 'trade' };
+  return { open: !mobile, tab: 'trade' };
 };
 
 /**
@@ -55,7 +57,15 @@ export default function RightMenu({
     setState(next);
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
   };
-  const pick = (t: Tab) => set(open && tab === t ? { open: false, tab } : { open: true, tab: t });
+  const [drawer, setDrawer] = useState(false); // phones: side drawer listing the tabs
+  const pick = (t: Tab) => {
+    setDrawer(false);
+    set(open && tab === t ? { open: false, tab } : { open: true, tab: t });
+  };
+  const closeAll = () => {
+    setDrawer(false);
+    if (open) set({ open: false, tab });
+  };
   const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: 'charts', label: 'Charts', icon: ICONS.chart },
     { id: 'signals', label: 'Signals', icon: ICONS.signals },
@@ -64,8 +74,11 @@ export default function RightMenu({
 
   return (
     <aside className="rm">
+      <button type="button" className="rm-fab" onClick={() => setDrawer(true)} aria-label="Open menu">☰</button>
+      {(drawer || open) && <div className="rm-backdrop" onClick={closeAll} />}
       {open && (
         <div className="rm-panel">
+          <button type="button" className="rm-close" onClick={closeAll} aria-label="Close">✕</button>
           {tab === 'trade' && (
             <MenuSection title="Paper trade" extra={inr(cash)}>
               <TradePanel stock={stock} price={price} />
@@ -82,6 +95,9 @@ export default function RightMenu({
               <MenuItem icon={ICONS.levels} label="Support & Resistance" hint="Current channel - strongest support + resistance (or 2 on one side)"
                 role="switch" active={levels} trailing={<Switch on={levels} />}
                 onClick={() => onLevels(!levels)} />
+              <MenuItem icon={ICONS.dots} label="Historical data" hint="Daily % change dots for this stock - opens in a new tab"
+                trailing={<span aria-hidden>↗</span>}
+                onClick={() => window.open('/historical-data', '_blank', 'noopener')} />
             </MenuSection>
           )}
           <div hidden={tab !== 'signals'}>
@@ -91,7 +107,8 @@ export default function RightMenu({
           </div>
         </div>
       )}
-      <div className="rm-rail">
+      <div className={`rm-rail${drawer ? ' drawer' : ''}`}>
+        <button type="button" className="rm-drawer-close" onClick={() => setDrawer(false)} aria-label="Close menu">Menu ✕</button>
         <button type="button" className="rm-toggle" onClick={() => set({ open: !open, tab })}
           title={open ? 'Collapse menu' : 'Open menu'} aria-label={open ? 'Collapse menu' : 'Open menu'}
           aria-expanded={open}>{open ? '›' : '‹'}</button>

@@ -1,6 +1,8 @@
+import { PALETTE } from '../lib/palette';
+
 export type Style = { color: string; width: number };
 
-export const PALETTE = ['#2563eb', '#f59e0b', '#ef4444', '#10b981', '#8b5cf6', '#ec4899', '#14b8a6', '#64748b'];
+export { PALETTE };
 export const WIDTHS = [1, 2, 3, 4, 5];
 
 /** The one place where colour + thickness are edited: used by indicators and by drawn lines. */

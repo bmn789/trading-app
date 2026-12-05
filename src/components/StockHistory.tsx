@@ -6,6 +6,7 @@ import StockChart from './StockChart';
 import StockSearch, { type Stock } from './StockSearch';
 import RightMenu from './RightMenu';
 import { INTERVALS, loadChartState, saveChartState } from '../lib/chartStore';
+import { useChartReady } from '../lib/useChartReady';
 
 const DAY = 86400000;
 // Max window per request, per the API docs.
@@ -25,7 +26,13 @@ type Loaded = { stock: Stock; interval: string };
 // older candles, or at this hard floor.
 const FLOOR = new Date('1990-01-01').getTime();
 
+/** Waits for the saved chart setup to load from the server before rendering the chart page. */
 export default function StockHistory() {
+  const ready = useChartReady();
+  return ready ? <StockHistoryInner /> : <main className="dash"><p className="dash-empty p-5">Loading…</p></main>;
+}
+
+function StockHistoryInner() {
   const [saved] = useState(loadChartState); // last session's stock + timeframe
   const [stock, setStock] = useState<Stock | null>(saved.stock);
   const [interval, setInterval] = useState(saved.interval);

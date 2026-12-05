@@ -1,0 +1,21 @@
+---
+import Nav from '../components/Nav.astro';
+import HistoricalData from '../components/HistoricalData';
+import '../styles/stocks.css';
+---
+
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<title>Historical data – Daily % change</title>
+</head>
+<body class="m-0 h-full overflow-hidden bg-canvas text-sm text-ink">
+	<div class="page-col">
+		<Nav />
+		<div class="page-fill"><HistoricalData client:only="react" /></div>
+	</div>
+</body>
+</html>
