@@ -1,0 +1,242 @@
+---
+import Nav from '../../components/Nav.astro';
+import { getDb, type SessionDoc, type UserDoc } from '../../lib/server/db';
+import '../../styles/stocks.css';
+
+export const prerender = false;
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+
+// TEMPORARY: open to everyone. To restrict again, require getUser(Astro.cookies) and check ENV.ADMIN_EMAILS.
+
+type TradeRow = { ts: number; side: 'BUY' | 'SELL'; product?: string; code: string; name: string; qty: number; price: number; realized: number };
+type Row = { _id: unknown; name: string; email: string; phone: string; createdAt: Date; active: boolean; trades: number };
+
+let rows: Row[] = [];
+let tradesByUser: Record<string, { name: string; email: string; trades: TradeRow[] }> = {};
+let error = '';
+try {
+	const db = await getDb();
+	const now = new Date();
+	const [users, activeIds, accounts] = await Promise.all([
+		db.collection<UserDoc>('users').find({}, { projection: { passwordHash: 0 } }).sort({ createdAt: -1 }).toArray(),
+		// "Active" = has at least one unexpired login session.
+		db.collection<SessionDoc>('sessions').distinct('userId', { expiresAt: { $gt: now } }),
+		db.collection('paper_accounts').find({}, { projection: { userId: 1, trades: 1 } }).toArray(),
+	]);
+	const active = new Set(activeIds.map((id) => String(id)));
+	const accTrades = new Map(accounts.map((a) => [String(a.userId), (a.trades ?? []) as TradeRow[]]));
+	rows = users.map((u) => {
+		const trades = accTrades.get(String(u._id)) ?? [];
+		tradesByUser[String(u._id)] = {
+			name: u.name, email: u.email,
+			trades: trades.map((t) => ({ ts: t.ts, side: t.side, product: t.product, code: t.code, name: t.name, qty: t.qty, price: t.price, realized: t.realized })),
+		};
+		return { _id: u._id, name: u.name, email: u.email, phone: u.phone, createdAt: u.createdAt, active: active.has(String(u._id)), trades: trades.length };
+	});
+} catch (e) {
+	error = (e as Error).message;
+}
+
+// Embedded for the trades modal; "<" is escaped so the JSON can't close the script tag.
+const tradeJson = JSON.stringify(tradesByUser).replace(/</g, '\\u003c');
+
+const total = rows.length;
+const totalTrades = rows.reduce((n, r) => n + r.trades, 0);
+const usersTrading = rows.filter((r) => r.trades > 0).length;
+const activeCount = rows.filter((r) => r.active).length;
+const weekAgo = Date.now() - 7 * 86400000;
+const newThisWeek = rows.filter((r) => new Date(r.createdAt).getTime() >= weekAgo).length;
+const activePct = total ? Math.round((activeCount / total) * 100) : 0;
+
+const fmt = (d: Date) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+
+const stats = [
+	{ label: 'Total users', value: total, hint: 'All registered accounts' },
+	{ label: 'Active users', value: activeCount, hint: `${activePct}% have a live session` },
+	{ label: 'New this week', value: newThisWeek, hint: 'Joined in the last 7 days' },
+	{ label: 'Total trades', value: totalTrades, hint: `${usersTrading} user${usersTrading === 1 ? '' : 's'} have traded` },
+];
+---
+
+<!doctype html>
+<html lang="en" class="h-full">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<title>Users – Admin</title>
+</head>
+<body class="m-0 min-h-full bg-canvas text-sm text-ink">
+	<Nav />
+	<main class="mx-auto max-w-5xl px-4 py-6">
+		<header class="mb-5">
+			<h1 class="m-0 text-2xl font-bold tracking-tight">Users</h1>
+			<p class="mt-1 text-muted">Everyone who has signed up for paper trading.</p>
+		</header>
+
+		{error ? (
+			<div class="rounded-xl border border-edge bg-surface p-4 text-down">Could not load users: {error}</div>
+		) : (
+			<>
+				<section class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+					{stats.map((s) => (
+						<div class="rounded-xl border border-edge bg-surface p-4 shadow-sm">
+							<div class="text-xs font-semibold uppercase tracking-wider text-muted">{s.label}</div>
+							<div class="mt-1 text-3xl font-bold tabular-nums">{s.value}</div>
+							<div class="mt-1 text-xs text-muted">{s.hint}</div>
+						</div>
+					))}
+				</section>
+
+				<section class="overflow-hidden rounded-xl border border-edge bg-surface shadow-sm">
+					<div class="overflow-x-auto">
+						<table class="w-full border-collapse text-left">
+							<thead>
+								<tr class="border-b border-edge bg-canvas text-xs uppercase tracking-wider text-muted">
+									<th class="px-4 py-3 font-semibold">User</th>
+									<th class="px-4 py-3 font-semibold">Phone</th>
+									<th class="px-4 py-3 font-semibold">Status</th>
+									<th class="px-4 py-3 font-semibold">Trades</th>
+									<th class="px-4 py-3 font-semibold">Joined (IST)</th>
+								</tr>
+							</thead>
+							<tbody>
+								{rows.length === 0 && (
+									<tr><td colspan="5" class="px-4 py-8 text-center text-muted">No users yet.</td></tr>
+								)}
+								{rows.map((u) => (
+									<tr class="border-b border-edge last:border-0 hover:bg-canvas">
+										<td class="px-4 py-3">
+											<div class="flex items-center gap-3">
+												<span class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-xs font-bold text-white">{initials(u.name)}</span>
+												<span class="min-w-0">
+													<span class="block truncate font-semibold">{u.name}</span>
+													<span class="block truncate text-xs text-muted">{u.email}</span>
+												</span>
+											</div>
+										</td>
+										<td class="whitespace-nowrap px-4 py-3 tabular-nums">{u.phone}</td>
+										<td class="px-4 py-3">
+											{u.active ? (
+												<span class="inline-flex items-center gap-1.5 rounded-full border border-edge px-2.5 py-0.5 text-xs font-semibold text-up">
+													<span class="h-1.5 w-1.5 rounded-full bg-up"></span>Active
+												</span>
+											) : (
+												<span class="inline-flex items-center gap-1.5 rounded-full border border-edge px-2.5 py-0.5 text-xs text-muted">
+													<span class="h-1.5 w-1.5 rounded-full bg-muted"></span>Inactive
+												</span>
+											)}
+										</td>
+										<td class="px-4 py-3">
+											{u.trades > 0 ? (
+												<button type="button" class="trades-btn" data-user={String(u._id)} title="View trades">{u.trades}</button>
+											) : (
+												<span class="text-muted">0</span>
+											)}
+										</td>
+										<td class="whitespace-nowrap px-4 py-3 text-muted">{fmt(u.createdAt)}</td>
+									</tr>
+								))}
+							</tbody>
+						</table>
+					</div>
+				</section>
+			</>
+		)}
+	</main>
+
+	<dialog id="trades-modal" class="trades-modal">
+		<div class="tm-head">
+			<div>
+				<h2 id="tm-title">Trades</h2>
+				<p id="tm-sub"></p>
+			</div>
+			<button type="button" id="tm-close" class="tm-close" aria-label="Close">✕</button>
+		</div>
+		<div id="tm-summary" class="tm-summary"></div>
+		<div class="tm-body">
+			<table>
+				<thead>
+					<tr><th>Time (IST)</th><th>Side</th><th>Stock</th><th class="r">Qty</th><th class="r">Price</th><th class="r">P&amp;L</th></tr>
+				</thead>
+				<tbody id="tm-rows"></tbody>
+			</table>
+		</div>
+	</dialog>
+
+	<script type="application/json" id="trade-data" set:html={tradeJson}></script>
+</body>
+</html>
+
+<style is:global>
+	.trades-btn { min-width: 2.25rem; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--line); font-weight: 700; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; }
+	.trades-btn:hover { background: var(--line); color: var(--surface); }
+
+	.trades-modal { width: min(760px, 94vw); max-height: 85vh; padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.35); overflow: hidden; }
+	.trades-modal[open] { display: flex; flex-direction: column; }
+	.trades-modal::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(2px); }
+	.tm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 8px; }
+	.tm-head h2 { margin: 0; font-size: 18px; }
+	.tm-head p { margin: 2px 0 0; color: var(--ink-2); font-size: 12px; }
+	.tm-close { width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--ink); cursor: pointer; }
+	.tm-summary { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 18px 12px; }
+	.tm-chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; font-weight: 600; }
+	.tm-body { overflow: auto; border-top: 1px solid var(--line); }
+	.tm-body table { width: 100%; border-collapse: collapse; font-size: 13px; }
+	.tm-body th { position: sticky; top: 0; background: var(--bg); color: var(--ink-2); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; text-align: left; padding: 8px 14px; }
+	.tm-body td { padding: 8px 14px; border-top: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.tm-body .r { text-align: right; }
+	.tm-buy { color: #16a34a; font-weight: 700; }
+	.tm-sell { color: #dc2626; font-weight: 700; }
+	.tm-pos { color: #16a34a; font-weight: 600; }
+	.tm-neg { color: #dc2626; font-weight: 600; }
+</style>
+
+<script>
+	type T = { ts: number; side: 'BUY' | 'SELL'; product?: string; code: string; name: string; qty: number; price: number; realized: number };
+	const data = JSON.parse(document.getElementById('trade-data')?.textContent || '{}') as Record<string, { name: string; email: string; trades: T[] }>;
+	const modal = document.getElementById('trades-modal') as HTMLDialogElement | null;
+	const rowsEl = document.getElementById('tm-rows')!;
+	const inr = (n: number) => `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+	const when = (ts: number) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+	const el = (tag: string, text: string, cls = '') => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
+
+	document.querySelectorAll<HTMLButtonElement>('.trades-btn').forEach((btn) => {
+		btn.addEventListener('click', () => {
+			const u = data[btn.dataset.user ?? ''];
+			if (!u || !modal) return;
+			document.getElementById('tm-title')!.textContent = `${u.name}'s trades`;
+			document.getElementById('tm-sub')!.textContent = u.email;
+
+			const net = u.trades.reduce((s, t) => s + t.realized, 0);
+			const wins = u.trades.filter((t) => t.realized > 0).length;
+			const losses = u.trades.filter((t) => t.realized < 0).length;
+			const sum = document.getElementById('tm-summary')!;
+			sum.replaceChildren(
+				el('span', `${u.trades.length} trades`, 'tm-chip'),
+				el('span', `${wins} profitable`, 'tm-chip tm-pos'),
+				el('span', `${losses} loss`, 'tm-chip tm-neg'),
+				el('span', `Net P&L ${inr(net)}`, `tm-chip ${net < 0 ? 'tm-neg' : 'tm-pos'}`),
+			);
+
+			rowsEl.replaceChildren(...u.trades.map((t) => {
+				const tr = document.createElement('tr');
+				tr.append(
+					el('td', when(t.ts)),
+					el('td', t.product ? `${t.side} · ${t.product === 'INTRADAY' ? 'Intraday' : t.product}` : t.side, t.side === 'BUY' ? 'tm-buy' : 'tm-sell'),
+					el('td', t.name),
+					el('td', String(t.qty), 'r'),
+					el('td', inr(t.price), 'r'),
+					el('td', t.realized ? inr(t.realized) : '—', `r ${t.realized > 0 ? 'tm-pos' : t.realized < 0 ? 'tm-neg' : ''}`),
+				);
+				return tr;
+			}));
+			modal.showModal();
+		});
+	});
+
+	document.getElementById('tm-close')?.addEventListener('click', () => modal?.close());
+	modal?.addEventListener('click', (e) => { if (e.target === modal) modal.close(); }); // click on backdrop
+</script>

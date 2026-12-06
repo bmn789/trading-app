@@ -22,6 +22,9 @@ export const ENV = {
   get GROWW_API_KEY() { return read('GROWW_API_KEY'); },
   get GROWW_API_SECRET() { return read('GROWW_API_SECRET'); },
 
+  // Admin: comma-separated emails allowed to open /admin pages
+  get ADMIN_EMAILS() { return read('ADMIN_EMAILS'); },
+
   // Build mode
   get DEV(): boolean { return !!import.meta.env.DEV; },
 };

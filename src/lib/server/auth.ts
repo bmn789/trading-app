@@ -40,7 +40,7 @@ export function validateSignup(b: Record<string, unknown>): string | null {
   if (name.length < 2 || name.length > 80) return 'Enter your name (2–80 characters)';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normEmail(b.email)) || normEmail(b.email).length > 254) return 'Enter a valid email address';
   if (!/^\+?\d{10,15}$/.test(phone)) return 'Enter a valid phone number (10–15 digits)';
-  if (password.length < 8 || password.length > 128) return 'Password must be 8–128 characters';
+  if (password.length < 4 || password.length > 128) return 'Password must be 4–128 characters';
   return null;
 }
 
