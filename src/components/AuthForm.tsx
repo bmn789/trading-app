@@ -52,10 +52,9 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         )}
         <label>Password
           <input type="password" value={f.password} onChange={set('password')} required
-            autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? 8 : undefined} />
+            autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? 4 : undefined} />
         </label>
-        {signup && <small className="auth-hint">At least 8 characters.</small>}
-        {error && <div className="msg-err px-2 py-1 text-xs" role="alert">{error}</div>}
+        {signup && <small className="auth-hint">At least 4 characters.</small>}        {error && <div className="msg-err px-2 py-1 text-xs" role="alert">{error}</div>}
         <button type="submit" className="buy" disabled={busy}>{busy ? 'Please wait…' : signup ? 'Sign up' : 'Sign in'}</button>
         <p className="auth-alt">
           {signup ? <>Already have an account? <a href="/login">Sign in</a></> : <>New here? <a href="/signup">Create an account</a></>}

@@ -410,3 +410,11 @@ button.sell { background: var(--down); color: var(--pill-ink); }
 .auth-card input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--ink); }
 .auth-hint { margin-top: -6px; color: var(--ink-2); }
 .auth-alt { margin: 0; text-align: center; color: var(--ink-2); }
+
+/* Confirm dialog (change email / password) */
+.confirm-modal { width: min(420px, 92vw); padding: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.confirm-modal::backdrop { background: rgba(0,0,0,.5); backdrop-filter: blur(2px); }
+.confirm-modal h2 { margin: 0; padding: 16px 18px 4px; font-size: 18px; }
+.confirm-modal p { margin: 0; padding: 0 18px 8px; color: var(--ink-2); font-size: 13px; }
+.confirm-modal .confirm-body { padding: 0 18px 6px; font-size: 13px; }
+.confirm-modal .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 18px 18px; }

@@ -8,7 +8,6 @@ export const POST: APIRoute = async ({ request, cookies }) => {
   const b = await readJson(request);
   const email = normEmail(b?.email);
   const password = typeof b?.password === 'string' ? b.password : '';
-  if (!email || !password) return json({ message: 'Email and password are required' }, 400);
   try {
     const db = await getDb();
     const user = await db.collection<UserDoc>('users').findOne({ email });

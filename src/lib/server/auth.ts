@@ -2,6 +2,7 @@ import type { APIContext, AstroCookies } from 'astro';
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getDb, type SessionDoc, type UserDoc } from './db';
+import { ENV } from './env';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -39,7 +40,7 @@ export function validateSignup(b: Record<string, unknown>): string | null {
   if (name.length < 2 || name.length > 80) return 'Enter your name (2–80 characters)';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normEmail(b.email)) || normEmail(b.email).length > 254) return 'Enter a valid email address';
   if (!/^\+?\d{10,15}$/.test(phone)) return 'Enter a valid phone number (10–15 digits)';
-  if (password.length < 8 || password.length > 128) return 'Password must be 8–128 characters';
+  if (password.length < 4 || password.length > 128) return 'Password must be 4–128 characters';
   return null;
 }
 
@@ -53,7 +54,7 @@ export async function createSession(cookies: AstroCookies, userId: unknown) {
   const db = await getDb();
   await db.collection<SessionDoc>('sessions').insertOne({ tokenHash: hashToken(token), userId, expiresAt });
   cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true, sameSite: 'lax', secure: !import.meta.env.DEV, path: '/', expires: expiresAt,
+    httpOnly: true, sameSite: 'lax', secure: !ENV.DEV, path: '/', expires: expiresAt,
   });
 }
 
