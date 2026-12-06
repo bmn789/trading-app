@@ -2,6 +2,7 @@ import type { APIContext, AstroCookies } from 'astro';
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { getDb, type SessionDoc, type UserDoc } from './db';
+import { ENV } from './env';
 
 const scrypt = promisify(scryptCb) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -53,7 +54,7 @@ export async function createSession(cookies: AstroCookies, userId: unknown) {
   const db = await getDb();
   await db.collection<SessionDoc>('sessions').insertOne({ tokenHash: hashToken(token), userId, expiresAt });
   cookies.set(SESSION_COOKIE, token, {
-    httpOnly: true, sameSite: 'lax', secure: !import.meta.env.DEV, path: '/', expires: expiresAt,
+    httpOnly: true, sameSite: 'lax', secure: !ENV.DEV, path: '/', expires: expiresAt,
   });
 }
 
