@@ -1,11 +1,14 @@
 import type { APIRoute } from 'astro';
-import { createSession, hashPassword, json, normEmail, readJson } from '../../../lib/server/auth';
+import { createSession, hashPassword, json, normEmail, readJson, validateSignup } from '../../../lib/server/auth';
 import { getDb, type UserDoc } from '../../../lib/server/db';
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, cookies }) => {
   const b = (await readJson(request)) ?? {};
+
+  const invalid = validateSignup(b);
+  if (invalid) return json({ message: invalid }, 400);
 
   const doc: UserDoc = {
     name: String(b.name ?? '').trim(),

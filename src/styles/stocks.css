@@ -332,8 +332,6 @@ button.sell { background: var(--down); color: var(--pill-ink); }
 .hist-chart { position: relative; flex: 1 1 0%; min-height: 240px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .hist-svg { display: block; touch-action: pan-y; }
 .hist-zero { stroke: var(--ink-2); stroke-width: 1.5; }
-.hist-stem-up { stroke: var(--up); stroke-width: 1; opacity: .55; }
-.hist-stem-down { stroke: var(--down); stroke-width: 1; opacity: .55; }
 
 /* ---------- mobile / small screens ---------- */
 @media (max-width: 768px) {

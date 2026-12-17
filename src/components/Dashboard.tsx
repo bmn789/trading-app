@@ -16,7 +16,7 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`;
 /** Link to the chart page with this stock preselected (the chart restores its last stock from the server). */
 function StockLink({ code, name }: { code: string; name: string }) {
   return (
-    <a href="/stocks" className="stock-link" title={`Open ${name} chart`}
+    <a href="/symbol" className="stock-link" title={`Open ${name} chart`}
       onClick={() => saveChartState({ stock: { code, name } })}>{name}</a>
   );
 }
@@ -74,7 +74,7 @@ export default function Dashboard() {
       <section className="hd-list">
         {error && <div className="msg-err m-3 px-2 py-1 text-xs">Price refresh failed: {error}</div>}
         {rows.length === 0 ? (
-          <p className="dash-empty p-5">No holdings yet. Open the <a href="/stocks">chart</a>, pick a stock and press Buy.</p>
+          <p className="dash-empty p-5">No holdings yet. Open the <a href="/symbol">terminal</a>, pick a stock and press Buy.</p>
         ) : (
           <div className="dash-scroll">
             <table className="hd-table">

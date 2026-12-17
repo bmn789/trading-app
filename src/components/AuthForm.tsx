@@ -35,7 +35,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
 
   return (
     <main className="auth">
-      <form className="auth-card" onSubmit={submit} noValidate>
+      <form className="auth-card" onSubmit={submit}>
         <h1>{signup ? 'Create your account' : 'Sign in'}</h1>
         {signup && (
           <label>Name
@@ -54,7 +54,8 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
           <input type="password" value={f.password} onChange={set('password')} required
             autoComplete={signup ? 'new-password' : 'current-password'} minLength={signup ? 4 : undefined} />
         </label>
-        {signup && <small className="auth-hint">At least 4 characters.</small>}        {error && <div className="msg-err px-2 py-1 text-xs" role="alert">{error}</div>}
+        {signup && <small className="auth-hint">At least 4 characters.</small>}
+        {error && <div className="msg-err px-2 py-1 text-xs" role="alert">{error}</div>}
         <button type="submit" className="buy" disabled={busy}>{busy ? 'Please wait…' : signup ? 'Sign up' : 'Sign in'}</button>
         <p className="auth-alt">
           {signup ? <>Already have an account? <a href="/login">Sign in</a></> : <>New here? <a href="/signup">Create an account</a></>}

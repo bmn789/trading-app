@@ -88,9 +88,6 @@ function Dots({ pts, width, height }: { pts: Pt[]; width: number; height: number
       ))}
       <line x1={m.l} x2={m.l + w} y1={y0} y2={y0} className="hist-zero" />
       {pts.map((p) => (
-        <line key={p.t} x1={x(p.t)} x2={x(p.t)} y1={y0} y2={y(p.pct)} className={p.pct >= 0 ? 'hist-stem-up' : 'hist-stem-down'} />
-      ))}
-      {pts.map((p) => (
         <circle key={p.t} cx={x(p.t)} cy={y(p.pct)} r={dotR} className={p.pct >= 0 ? 'dot-up' : 'dot-down'} />
       ))}
       {hp && (
@@ -179,7 +176,7 @@ export default function HistoricalData() {
         )}
       </header>
 
-      {ready && !stock && <p className="dash-empty">No active stock. Open the <a href="/stocks">chart</a> and pick one first.</p>}
+      {ready && !stock && <p className="dash-empty">No active stock. Open the <a href="/symbol">terminal</a> and pick one first.</p>}
       {error && <div className="msg-err px-2 py-1 text-xs">{error}</div>}
 
       {pts.length > 0 && (
