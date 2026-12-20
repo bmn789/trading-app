@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useLastPrices } from '../lib/useLastPrices';
 import { buildPortfolio } from '../lib/portfolio';
 import { useSquareOff } from '../lib/useSquareOff';
@@ -16,14 +16,13 @@ const signed = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`;
 /** Link to the chart page with this stock preselected (the chart restores its last stock from the server). */
 function StockLink({ code, name }: { code: string; name: string }) {
   return (
-    <a href="/symbol" className="stock-link" title={`Open ${name} chart`}
+    <a href={`/symbol?scrip=${encodeURIComponent(code)}`} className="stock-link" title={`Open ${name} chart`}
       onClick={() => saveChartState({ stock: { code, name } })}>{name}</a>
   );
 }
 
 export default function Dashboard() {
   const paper = usePaper();
-  const [tab, setTab] = useState<'holdings' | 'intraday'>('holdings');
   const codes = useMemo(
     () => [...new Set([...paper.positions.map((p) => p.code), ...paper.shorts.map((s) => s.code)])],
     [paper.positions, paper.shorts],
@@ -61,16 +60,7 @@ export default function Dashboard() {
         </div>
       </section>
 
-      <div className="hd-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'holdings'} className={tab === 'holdings' ? 'on' : ''}
-          onClick={() => setTab('holdings')}>Holdings ({rows.length})</button>
-        <button type="button" role="tab" aria-selected={tab === 'intraday'} className={tab === 'intraday' ? 'on' : ''}
-          onClick={() => setTab('intraday')}>Intraday ({paper.shorts.length})</button>
-      </div>
-
-      {tab === 'intraday' ? (
-        <section className="hd-list"><IntradayPositions prices={prices} /></section>
-      ) : (
+      <h2 className="hd-sec-title">Holdings ({rows.length})</h2>
       <section className="hd-list">
         {error && <div className="msg-err m-3 px-2 py-1 text-xs">Price refresh failed: {error}</div>}
         {rows.length === 0 ? (
@@ -86,7 +76,7 @@ export default function Dashboard() {
                   <tr key={r.code}>
                     <td className="co">
                       <b><StockLink code={r.code} name={r.name} /></b>
-                      <small>{r.qty} {r.qty === 1 ? 'share' : 'shares'} • Avg. {inr(r.avg)}</small>
+                      <small>{r.qty} {r.qty === 1 ? 'share' : 'shares'} • Avg. {inr(r.avg)} • #{r.oid}</small>
                     </td>
                     <td>
                       <b>{r.ltp != null ? inr(r.ltp) : '…'}</b>
@@ -110,7 +100,9 @@ export default function Dashboard() {
           </div>
         )}
       </section>
-      )}
+
+      <h2 className="hd-sec-title">Intraday ({paper.shorts.length})</h2>
+      <section className="hd-list"><IntradayPositions prices={prices} /></section>
 
       <section className="dash-card">
         <h2>Trade history</h2>
@@ -119,17 +111,22 @@ export default function Dashboard() {
         ) : (
           <div className="dash-scroll">
             <table className="dash-table">
-              <thead><tr><th>Time</th><th>Side</th><th>Stock</th><th>Qty</th><th>Price</th><th>Value</th><th>Realised P&L</th></tr></thead>
+              <thead><tr><th>Time</th><th>Type</th><th>Side</th><th>Stock</th><th>Qty</th><th>Price</th><th>Value</th><th>Realised P&L</th></tr></thead>
               <tbody>
                 {paper.trades.map((t) => (
                   <tr key={t.id}>
                     <td>{new Date(t.ts).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
-                    <td className={t.side === 'BUY' ? 'up' : 'down'}><b>{t.side}</b>{t.product === 'INTRADAY' && <small>Intraday{t.auto ? ' · auto' : ''}</small>}</td>
+                    <td><span className={`ty ${t.product === 'INTRADAY' ? 'ty-intraday' : 'ty-delivery'}`}>{t.product === 'INTRADAY' ? 'Intraday' : 'Delivery'}</span></td>
+                    <td className={t.side === 'BUY' ? 'up' : 'down'}><b>{t.side}</b>{t.auto && <small>Auto</small>}</td>
                     <td><StockLink code={t.code} name={t.name} /></td>
                     <td>{t.qty}</td>
                     <td>{inr(t.price)}</td>
                     <td>{inr(t.qty * t.price)}</td>
-                    <td className={t.side === 'SELL' ? cls(t.realized) : ''}>{t.side === 'SELL' ? inr(t.realized) : '—'}</td>
+                    {/* P&L is booked when a position is closed: a delivery SELL, or the BUY that buys back an intraday sell */}
+                    {(() => {
+                      const closes = t.product === 'INTRADAY' ? t.side === 'BUY' : t.side === 'SELL';
+                      return <td className={closes ? cls(t.realized) : ''}>{closes ? inr(t.realized) : '—'}</td>;
+                    })()}
                   </tr>
                 ))}
               </tbody>

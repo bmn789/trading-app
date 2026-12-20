@@ -9,6 +9,10 @@ import { loadChartState, saveChartState, type Drawing, type Pt, type Tool } from
 import { findLatestLevels, findLevels } from '../lib/supportResistance';
 import { findOpenBreakouts, findPowerCandles } from '../lib/candlePatterns';
 import { calcMacd } from '../lib/macd';
+import { calcMA, latestMaCross, maCrossings } from '../lib/movingAverage';
+import MaAutoPanel, { type ExitItem, type MaStatus } from './MaAutoPanel';
+import { closeShort, DUP_SIGNAL, exitOrder, fetchAccount, inr, isFno, marketOpen, openShort, placeOrder, usePaper, type Result } from '../lib/paperStore';
+import type { MaAutoSettings } from '../lib/chartValidate';
 
 export type Candle = { ts: number; o: number; h: number; l: number; c: number; v: number };
 
@@ -19,6 +23,8 @@ type Props = {
   canLoadOlder: boolean;
   onNeedOlder: () => void;
   title?: string;
+  stock?: { code: string; name: string } | null; // the stock the candles belong to (MA Auto trades it)
+  interval?: string; // the interval the candles were fetched with
   latestLevels?: boolean; // latest support / resistance lines (right menu > Charts)
   macd?: boolean; // extra pane: MACD (12, 26, 9) on the same time axis
   gainLoss?: boolean; // extra pane: % change vs the first candle's open, on the same time axis
@@ -28,29 +34,6 @@ type Props = {
   drawKey?: string; // drawings are kept per key (e.g. the scrip code)
 };
 
-// Moving average of the close, aligned with `candles` (NaN while there isn't enough history yet).
-function calcMA(kind: 'sma' | 'ema', period: number, candles: Candle[]): number[] {
-  const out = new Array<number>(candles.length).fill(NaN);
-  const p = Math.max(1, Math.floor(period));
-  if (candles.length < p) return out;
-  if (kind === 'sma') {
-    let sum = 0;
-    for (let i = 0; i < candles.length; i++) {
-      sum += candles[i].c;
-      if (i >= p) sum -= candles[i - p].c;
-      if (i >= p - 1) out[i] = sum / p;
-    }
-  } else {
-    const k = 2 / (p + 1);
-    let e = 0;
-    for (let i = 0; i < candles.length; i++) {
-      if (i < p - 1) { e += candles[i].c; continue; }
-      if (i === p - 1) { e = (e + candles[i].c) / p; } else { e = candles[i].c * k + e * (1 - k); }
-      out[i] = e;
-    }
-  }
-  return out;
-}
 const NEED: Record<Tool, number> = { h: 1, line2: 2, line3: 3 };
 const TOOLS: { id: Tool; label: string; tip: string }[] = [
   { id: 'h', label: '─', tip: 'Horizontal line (1 click)' },
@@ -63,6 +46,8 @@ const VOL_FRAC = 0.14;
 const GL_FRAC = 0.2; // share of the plot height taken by the Gain / Loss pane
 const MACD_FRAC = 0.2; // ... and by the MACD pane
 const RIGHT_PAD = 8; // empty slots allowed after the last candle
+const MIN_STEP = 0.15; // fewest pixels per candle when zoomed out (was 1.5: now ~10x more candles fit on screen)
+const DENSE_STEP = 2; // below this many pixels per candle, candles are drawn merged (4 paths, not 3 shapes each)
 const LOAD_TRIGGER = 15; // fetch older data when this many slots (or fewer) remain on the left
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -82,7 +67,7 @@ const fmtNum = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits:
 const fmtVol = (n: number) =>
   n >= 1e7 ? `${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)}L` : n.toLocaleString('en-IN');
 
-export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, drawKey, toolbarSlot, signalsSlot, onSignalsActive, gainLoss, macd: macdOn, latestLevels }: Props) {
+export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, stock, interval, drawKey, toolbarSlot, signalsSlot, onSignalsActive, gainLoss, macd: macdOn, latestLevels }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const gid = useId().replace(/:/g, '');
@@ -121,7 +106,11 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [bcSet, setBcSet] = useState(saved.bcSettings);
   const [bcEdit, setBcEdit] = useState(false); // Power Candles settings modal
   const [obOn, setObOn] = useState(saved.obOn);
-  useEffect(() => onSignalsActive?.(bcOn || obOn), [bcOn, obOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [maSet, setMaSet] = useState<MaAutoSettings>(saved.maAuto);
+  const [maOn, setMaOn] = useState(saved.maOn); // draw the two MAs + their crossovers
+  const [maTrade, setMaTrade] = useState(false); // place paper orders on crossovers; never restored, always starts off
+  const [maStatus, setMaStatus] = useState<MaStatus>(null);
+  useEffect(() => onSignalsActive?.(bcOn || obOn || maOn), [bcOn, obOn, maOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [obVisible, setObVisible] = useState(saved.obVisible);
   const openBreaks = useMemo(
     () => (obOn && obVisible && intraday ? findOpenBreakouts(candles) : []),
@@ -140,11 +129,127 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   // Remember the chart setup. Drawings change on every pointer-move while being dragged, so write after a short pause.
   useEffect(() => {
     const t = setTimeout(
-      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, drawings: store, lastStyle }),
+      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, maOn, maAuto: maSet, drawings: store, lastStyle }),
       300,
     );
     return () => clearTimeout(t);
-  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, store, lastStyle]);
+  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, maOn, maSet, store, lastStyle]);
+
+  // ── MA Auto: paper-trade when the fast MA crosses the slow one (on the last closed candle) ──
+  // Every position is an order with an order id (oid). Buying more adds to the same order; Exit only closes the
+  // order you picked, by its oid, and the server decides from the database copy of the account (not this tab's cache).
+  const paper = usePaper();
+  const maRun = useRef<{ key: string; lastTs: number } | null>(null);
+  const maBusy = useRef(false);
+  const maTrading = maOn && maTrade;
+  const [maExitOid, setMaExitOid] = useState<string | null>(null);
+  const exitItems = useMemo<ExitItem[]>(() => {
+    if (!stock) return [];
+    const out: ExitItem[] = [];
+    for (const h of paper.positions) {
+      if (h.code === stock.code) out.push({ oid: h.oid, kind: 'delivery', label: `#${h.oid} · Delivery · ${h.qty} @ ${inr(h.avg)}`, qty: h.qty, entry: h.avg });
+    }
+    for (const s of paper.shorts) {
+      if (s.code === stock.code) out.push({ oid: s.oid, kind: 'intraday', label: `#${s.oid} · Intraday sell · ${s.qty} @ ${inr(s.entry)}`, qty: s.qty, entry: s.entry });
+    }
+    return out;
+  }, [paper.positions, paper.shorts, stock]);
+  useEffect(() => setMaExitOid(null), [stock?.code]); // a pick belongs to one stock
+  useEffect(() => {
+    // Pre-select when there is only one order and nothing is picked yet (never switches a pick by itself).
+    if (maSet.exitOnly && !maExitOid && !maTrade && exitItems.length === 1) setMaExitOid(exitItems[0].oid);
+  }, [maSet.exitOnly, maExitOid, maTrade, exitItems]);
+  useEffect(() => {
+    if (!maTrading) { maRun.current = null; setMaStatus(null); return; }
+    if (!stock || candles.length < 3 || maSet.fast >= maSet.slow) return;
+    const key = `${stock.code}|${interval ?? ''}|${maSet.kind}|${maSet.fast}|${maSet.slow}`;
+    const closedTs = candles[candles.length - 2].ts;
+    // First look after starting (or after the stock / interval / MAs changed): remember where we are, don't trade old crosses.
+    if (!maRun.current || maRun.current.key !== key) {
+      maRun.current = { key, lastTs: closedTs };
+      setMaStatus({ kind: 'info', text: 'Waiting for the next crossover…' });
+      return;
+    }
+    const cross = latestMaCross(candles, maSet.kind, maSet.fast, maSet.slow);
+    if (!cross || cross.ts <= maRun.current.lastTs) return;
+    maRun.current.lastTs = cross.ts; // each cross fires once here, and the server refuses a repeat of the same signal id
+    const buy = cross.dir > 0;
+    if (maSet.exitOnly) {
+      if (!maExitOid) { setMaStatus({ kind: 'err', text: 'Crossover seen, but no order is picked to exit' }); return; }
+    } else if (buy ? maSet.mode === 'sell' : maSet.mode === 'buy') {
+      setMaStatus({ kind: 'info', text: `${buy ? 'Buy' : 'Sell'} cross ignored (${maSet.mode === 'buy' ? 'buy' : 'sell'} only)` });
+      return;
+    }
+    const label = `${buy ? 'BUY' : 'SELL'} ${stock.name}`;
+    if (!marketOpen(Date.now(), stock.code)) { setMaStatus({ kind: 'err', text: `${label}: market closed (${isFno(stock.code) ? '3:40' : '3:30'} PM IST close), signal skipped` }); return; }
+    if (maBusy.current) return;
+    maBusy.current = true;
+
+    const st = stock;
+    const set = maSet;
+    const exitOid = maExitOid;
+    const price = candles[candles.length - 1].c;
+    // One id per crossover per target: the server keeps it, so two tabs / a retry can't fill the same signal twice.
+    const signal = `ma:${st.code}:${interval ?? ''}:${set.kind}${set.fast}-${set.slow}:${cross.ts}:${set.exitOnly ? exitOid : set.product}`;
+    const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+    void (async () => {
+      try {
+        const acc = await fetchAccount(); // latest holdings from the database, not this tab's cached copy
+        const pos = acc.positions.find((p) => p.code === st.code);
+        const sh = acc.shorts.find((s) => s.code === st.code);
+        const qty = set.qty;
+        // Profit / loss an order books when it closes a position (same formulas as paperCore: price − avg, entry − price).
+        let pnl: number | undefined;
+        let run: (() => Promise<Result>) | null = null;
+        let did = '';
+        let skip = '';
+        if (set.exitOnly) {
+          // Close the whole picked order: a delivery order is sold on a down-cross, an intraday sell is bought back on an up-cross.
+          const h = acc.positions.find((p) => p.oid === exitOid);
+          const s = acc.shorts.find((x) => x.oid === exitOid);
+          if (!h && !s) skip = `order #${exitOid} is already closed`;
+          else if (h && buy) { setMaStatus({ kind: 'info', text: `Up-cross ignored (waiting for a down-cross to exit #${exitOid})` }); return; }
+          else if (s && !buy) { setMaStatus({ kind: 'info', text: `Down-cross ignored (waiting for an up-cross to exit #${exitOid})` }); return; }
+          else if (h) { did = `EXIT SELL ${h.qty}`; pnl = (price - h.avg) * h.qty; run = () => exitOrder(h.oid, price, signal, true); }
+          else if (s) { did = `EXIT BUY (close short) ${s.qty}`; pnl = (s.entry - price) * s.qty; run = () => exitOrder(s.oid, price, signal, true); }
+        } else if (set.product === 'delivery') {
+          if (buy) { did = `BUY ${qty}`; run = () => placeOrder('BUY', st, qty, price, signal); }
+          else if (pos) { const q = Math.min(qty, pos.qty); did = `SELL ${q}`; pnl = (price - pos.avg) * q; run = () => placeOrder('SELL', st, q, price, signal); }
+          else skip = 'nothing held to sell';
+        } else if (buy) {
+          if (sh) { const q = Math.min(qty, sh.qty); did = `BUY (close short) ${q}`; pnl = (sh.entry - price) * q; run = () => closeShort(st.code, q, price, true, signal); }
+          else skip = 'no intraday sell to buy back';
+        } else { did = `SELL (intraday) ${qty}`; run = () => openShort(st, qty, price, signal); }
+        if (!run) { setMaStatus({ kind: 'err', text: `${label}: ${skip}` }); return; }
+        const r = await run();
+        if (r.ok) {
+          setMaStatus({
+            kind: 'ok',
+            text: `${did} × ${st.name} @ ${inr(price)}${r.oid ? ` · #${r.oid}` : ''} · ${time}` +
+              (pnl != null ? ` · P&L ${pnl > 0 ? '+' : ''}${inr(pnl)}` : ''),
+            pnl,
+          });
+        } else if (r.error === DUP_SIGNAL) {
+          setMaStatus({ kind: 'info', text: `${label}: already placed for this crossover (another tab / device did it)` });
+        } else {
+          setMaStatus({ kind: 'err', text: `${label}: ${r.error}` });
+        }
+      } finally {
+        maBusy.current = false;
+      }
+    })();
+  }, [candles, maTrading, maSet, stock, interval, maExitOid]);
+
+  // MA Auto lines (fast / slow) and where they cross, over the whole history.
+  const MA_FAST = 'var(--up)', MA_SLOW = 'var(--down)'; // green fast line, red slow line (theme up / down colours)
+  const maLines = useMemo(() => {
+    if (!maOn || maSet.fast >= maSet.slow) return null;
+    const fast = calcMA(maSet.kind, maSet.fast, candles);
+    const slow = calcMA(maSet.kind, maSet.slow, candles);
+    const marks = maCrossings(fast, slow).map((c) => ({ i: c.i, v: fast[c.i], dir: c.dir }));
+    return { fast, slow, marks };
+  }, [maOn, maSet.kind, maSet.fast, maSet.slow, candles]);
   // Dragging an existing drawing: idx = which point (null = move the whole drawing)
   const edit = useRef<{ id: number; idx: number | null; slot: number; price: number; orig: Pt[] } | null>(null);
   const [mouse, setMouse] = useState<{ x: number; y: number } | null>(null); // crosshair follows the pointer
@@ -212,7 +317,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       setView((v) => {
         const left = v.right - pw / v.step;
         const idx = left + mx / v.step;
-        const step = clamp(v.step * f, 1.5, 48);
+        const step = clamp(v.step * f, MIN_STEP, 48);
         const nleft = idx - mx / step;
         return { step, right: clamp(nleft + pw / step, minRight(pw, step), maxRight(len, pw, step)) };
       });
@@ -591,6 +696,22 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     const chg = shown.c - prevClose;
     const chgPct = prevClose ? (chg / prevClose) * 100 : 0;
 
+    // Zoomed far out: build one path per colour instead of thousands of separate shapes, so it stays fast.
+    const dense = view.step < DENSE_STEP;
+    const dp = { wickUp: '', wickDown: '', bodyUp: '', bodyDown: '', volUp: '', volDown: '' };
+    if (dense) {
+      for (let k = 0; k < vis.length; k++) {
+        const c = vis[k];
+        const px = x(i0 + k).toFixed(1);
+        const up = c.c >= c.o;
+        dp[up ? 'volUp' : 'volDown'] += `M${px},${volBase}V${yVol(c.v).toFixed(1)}`;
+        if (type === 'line') continue;
+        const top = y(Math.max(c.o, c.c));
+        const bh = Math.max(1, Math.abs(y(c.o) - y(c.c)));
+        dp[up ? 'wickUp' : 'wickDown'] += `M${px},${y(c.h).toFixed(1)}V${y(c.l).toFixed(1)}`;
+        dp[up ? 'bodyUp' : 'bodyDown'] += `M${px},${top.toFixed(1)}V${(top + bh).toFixed(1)}`;
+      }
+    }
     const linePath = vis.map((c, k) => `${k ? 'L' : 'M'}${x(i0 + k).toFixed(1)},${y(c.c).toFixed(1)}`).join('');
     const areaPath = `${linePath}L${x(i0 + vis.length - 1).toFixed(1)},${M.top + priceH}L${x(i0).toFixed(1)},${M.top + priceH}Z`;
     const lastY = y(lastAll.c);
@@ -614,7 +735,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
           <span>Vol <b>{fmtVol(shown.v)}</b></span>
           <span>{n.toLocaleString('en-IN')} candles</span>
         </div>
-        {(indicators.length > 0 || srOn) && (
+        {(indicators.length > 0 || srOn || maLines) && (
           <div className="ind-legend">
             {srOn && (
               <div className={`ind-item${srVisible ? '' : ' off'}`}>
@@ -627,6 +748,21 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
                 </span>
               </div>
             )}
+            {maLines && (
+              <div className="ind-item">
+                <span className="ind-label"><b>MA Auto</b></span>
+                <span className="ind-btns">
+                  <button type="button" title="Turn off" aria-label="Turn off" onClick={() => { setMaOn(false); setMaTrade(false); }}>✕</button>
+                </span>
+              </div>
+            )}
+            {maLines && ([['fast', MA_FAST], ['slow', MA_SLOW]] as const).map(([w, col]) => (
+              <div key={`maa-${w}`} className="ind-item ind-child">
+                <i className="ind-dot" style={{ background: col }} />
+                <span className="ind-label">{maSet.kind.toUpperCase()} {maSet[w]}</span>
+                <b style={{ color: col }}>{Number.isFinite(maLines[w][shownIdx]) ? fmtNum(maLines[w][shownIdx]) : ''}</b>
+              </div>
+            ))}
             {indicators.length > 0 && (() => {
               const anyOn = indicators.some((i) => i.visible);
               return (
@@ -752,7 +888,12 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         )}
 
         <g clipPath={`url(#${gid}-clip)`}>
-          {vis.map((c, k) => (
+          {dense ? (
+            <>
+              <path d={dp.volUp} fill="none" className="vol" style={{ stroke: 'var(--up)', strokeWidth: Math.max(1, bodyW) }} />
+              <path d={dp.volDown} fill="none" className="vol" style={{ stroke: 'var(--down)', strokeWidth: Math.max(1, bodyW) }} />
+            </>
+          ) : vis.map((c, k) => (
             <rect key={`v${c.ts}`} x={x(i0 + k) - Math.max(0.5, bodyW / 2)} y={yVol(c.v)} width={Math.max(1, bodyW)}
               height={volBase - yVol(c.v)} className={`vol ${c.c >= c.o ? 'vol-up' : 'vol-down'}`} />
           ))}
@@ -761,6 +902,13 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
             <>
               <path d={areaPath} fill={`url(#${gid}-fill)`} />
               <path d={linePath} className={`line line-${tone}`} />
+            </>
+          ) : dense ? (
+            <>
+              <path d={dp.wickUp} fill="none" style={{ stroke: 'var(--up)', strokeWidth: 1 }} />
+              <path d={dp.wickDown} fill="none" style={{ stroke: 'var(--down)', strokeWidth: 1 }} />
+              <path d={dp.bodyUp} fill="none" style={{ stroke: 'var(--up)', strokeWidth: Math.max(1, bodyW) }} />
+              <path d={dp.bodyDown} fill="none" style={{ stroke: 'var(--down)', strokeWidth: Math.max(1, bodyW) }} />
             </>
           ) : (
             vis.map((c, k) => {
@@ -845,6 +993,28 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
             return (
               <path key={ind.id} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round"
                 style={{ stroke: ind.style.color, strokeWidth: ind.style.width + (`ma:${ind.id}` === selInd ? 1.5 : 0) }} />
+            );
+          })}
+          {maLines && ([[maLines.slow, MA_SLOW], [maLines.fast, MA_FAST]] as const).map(([vals, col]) => {
+            let d = '';
+            let pen = false;
+            for (let i = i0; i <= i1; i++) {
+              if (!Number.isFinite(vals[i])) { pen = false; continue; }
+              d += `${pen ? 'L' : 'M'}${x(i).toFixed(1)},${y(vals[i]).toFixed(1)}`;
+              pen = true;
+            }
+            return <path key={col} d={d} fill="none" strokeLinejoin="round" strokeLinecap="round" style={{ stroke: col, strokeWidth: 2 }} />;
+          })}
+          {maLines && maLines.marks.filter((c) => c.i >= i0 && c.i <= i1).map((c) => {
+            const cx = x(c.i), cy = y(c.v);
+            const up = c.dir > 0;
+            const pts = up
+              ? `${cx},${cy + 5} ${cx - 6},${cy + 15} ${cx + 6},${cy + 15}`
+              : `${cx},${cy - 5} ${cx - 6},${cy - 15} ${cx + 6},${cy - 15}`;
+            return (
+              <polygon key={`ma${c.i}`} points={pts} className="cross-mark" style={{ fill: up ? 'var(--up)' : 'var(--down)' }}>
+                <title>{`${maSet.kind.toUpperCase()} ${maSet.fast} crossed ${up ? 'above' : 'below'} ${maSet.kind.toUpperCase()} ${maSet.slow} · ${fmtDate(candles[c.i].ts, intraday, true)}`}</title>
+              </polygon>
             );
           })}
           {crosses.filter((c) => c.i >= i0 && c.i <= i1).map((c) => {
@@ -982,6 +1152,11 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
               </span>
             </div>
           )}
+          <MaAutoPanel settings={maSet} onChange={(p) => setMaSet((s) => ({ ...s, ...p }))}
+            on={maOn} onToggle={() => { if (maOn) setMaTrade(false); setMaOn(!maOn); }}
+            trading={maTrade} onTrading={() => setMaTrade((v) => !v)} status={maStatus}
+            items={exitItems} exitOid={maExitOid} onExitOid={setMaExitOid}
+            price={candles.length ? candles[candles.length - 1].c : null} />
         </>,
         signalsSlot,
       )}

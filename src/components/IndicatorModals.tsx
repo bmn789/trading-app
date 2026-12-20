@@ -79,7 +79,7 @@ export function IndicatorSearch({
 }
 
 // Number box that lets the text be emptied while typing; only valid in-range values reach `onChange`.
-function NumField({ value, min, max, step = 1, onChange }: {
+export function NumField({ value, min, max, step = 1, onChange }: {
   value: number; min: number; max: number; step?: number; onChange: (v: number) => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);

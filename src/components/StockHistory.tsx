@@ -3,7 +3,7 @@ import { IndStockApi, type Candle } from '../lib/indStockApi';
 import { applyTick, type Tick } from '../lib/liveCandle';
 import { useLiveTicks } from '../lib/useLiveTicks';
 import StockChart from './StockChart';
-import StockSearch, { type Stock } from './StockSearch';
+import StockSearch, { loadStocks, type Stock } from './StockSearch';
 import RightMenu from './RightMenu';
 import { INTERVALS, loadChartState, saveChartState } from '../lib/chartStore';
 import { useChartReady } from '../lib/useChartReady';
@@ -17,6 +17,20 @@ const windowDays = (iv: string) => {
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 const api = IndStockApi.proxy(); // token (INDTOKEN) lives on the server
+
+// ?scrip=NSE_2885 (also ?code=): a scrip code such as NSE_2885, BSE_500325 or NFO_51011. Anything else is ignored.
+function scripFromUrl(): string | null {
+  const p = new URLSearchParams(location.search);
+  const v = (p.get('scrip') ?? p.get('code') ?? '').trim().toUpperCase();
+  return /^[A-Z]+_\d+$/.test(v) ? v : null;
+}
+/** Keeps the address bar on the stock being charted so the link can be shared / bookmarked. */
+function syncUrl(code: string) {
+  const u = new URL(location.href);
+  u.searchParams.delete('code');
+  u.searchParams.set('scrip', code);
+  history.replaceState(null, '', u);
+}
 
 // What the loaded candles were fetched with. "Load older" reuses this, not the toolbar,
 // so changing the toolbar can never mix different stocks/intervals in one chart.
@@ -98,15 +112,31 @@ function StockHistoryInner() {
     run({ stock: s, interval: iv }, Date.now() + DAY, []); // end_time is exclusive
   };
 
-  // Coming back to the page: reload the saved stock with the saved timeframe.
+  // Opening the page: /symbol?scrip=NSE_2885 (stock) or ?scrip=NFO_51011 (F&O) wins over the saved stock;
+  // otherwise reload the saved stock with the saved timeframe.
   useEffect(() => {
-    if (saved.stock) start(saved.stock, saved.interval);
+    const code = scripFromUrl();
+    if (!code) {
+      if (saved.stock) start(saved.stock, saved.interval);
+      return;
+    }
+    let off = false;
+    loadStocks().then((all) => {
+      if (off) return;
+      const hit = all.find((s) => s.code.toUpperCase() === code);
+      const s: Stock = hit ?? { code, name: code }; // not in the CSV: still chart it, labelled by its code
+      setStock(s);
+      saveChartState({ stock: s });
+      start(s, saved.interval);
+    });
+    return () => { off = true; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSelect = (s: Stock) => {
     setStock(s);
     setSearchOpen(false);
     saveChartState({ stock: s });
+    syncUrl(s.code);
     start(s, interval);
   };
 
@@ -182,6 +212,8 @@ function StockHistoryInner() {
         onNeedOlder={onNeedOlder}
         title={loaded ? `${loaded.stock.name} · ${loaded.interval}` : undefined}
         drawKey={loaded?.stock.code}
+        stock={loaded?.stock ?? null}
+        interval={loaded?.interval}
         toolbarSlot={slot}
         signalsSlot={signalsSlot}
         onSignalsActive={setSignalsActive}

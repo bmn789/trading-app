@@ -10,11 +10,16 @@
 export const START_CASH = 100000; // ₹1 lakh
 export const SQUARE_OFF_MIN = 15 * 60 + 20; // 3:20 PM IST
 
-export type Position = { code: string; name: string; qty: number; avg: number };
-/** Open intraday short: sold at `entry`, must be bought back on the same IST day (`day`). */
-export type Short = { code: string; name: string; qty: number; entry: number; day: number };
+/**
+ * Every position is one order with an order id (`oid`). Buying more of a stock you already hold adds to the same
+ * order (same oid); selling it all closes the order, and a later buy opens a new one. Orders are closed by oid.
+ */
+export type Position = { oid: string; code: string; name: string; qty: number; avg: number };
+/** Open intraday short: sold at `entry`, must be bought back on the same IST day (`day`). Selling more adds to the same order. */
+export type Short = { oid: string; code: string; name: string; qty: number; entry: number; day: number };
 export type Trade = {
   id: number;
+  oid?: string; // the order this trade belongs to (absent on trades from before order ids)
   ts: number;
   side: 'BUY' | 'SELL';
   product?: 'INTRADAY'; // absent = delivery
@@ -25,9 +30,29 @@ export type Trade = {
   price: number;
   realized: number; // profit/loss booked by this trade (0 for buys / intraday entries)
 };
-export type Paper = { cash: number; positions: Position[]; shorts: Short[]; trades: Trade[]; realized: number };
+export type Paper = {
+  cash: number; positions: Position[]; shorts: Short[]; trades: Trade[]; realized: number;
+  signals?: string[]; // recent automatic-trade signal ids already executed (see DUP_SIGNAL): a signal can only fill once
+};
 
-export const freshAccount = (): Paper => ({ cash: START_CASH, positions: [], shorts: [], trades: [], realized: 0 });
+/** Error returned when an automatic-trade signal id was already executed (another tab / device got there first). */
+export const DUP_SIGNAL = 'Signal already executed';
+
+/** New order id: short, readable, unique enough per account (time part + random part). */
+export const newOid = (now = Date.now()): string =>
+  (now % 36 ** 5).toString(36).toUpperCase().padStart(5, '0') + Math.random().toString(36).slice(2, 4).toUpperCase();
+
+/** Gives positions saved before order ids existed a stable id (kept as-is once written back). */
+export function withOids(p: Paper): Paper {
+  if (p.positions.every((x) => x.oid) && p.shorts.every((x) => x.oid)) return p;
+  return {
+    ...p,
+    positions: p.positions.map((x) => (x.oid ? x : { ...x, oid: `H-${x.code}` })),
+    shorts: p.shorts.map((x) => (x.oid ? x : { ...x, oid: `S-${x.code}-${x.day}` })),
+  };
+}
+
+export const freshAccount = (): Paper => ({ cash: START_CASH, positions: [], shorts: [], trades: [], realized: 0, signals: [] });
 
 const IST = 5.5 * 3600000;
 const DAY = 86400000;
@@ -35,21 +60,31 @@ export const istDayOf = (ms: number) => Math.floor((ms + IST) / DAY);
 export const istMinutes = (ms: number) => Math.floor(((ms + IST) % DAY) / 60000);
 
 const OPEN_MIN = 9 * 60 + 15; // 9:15 AM IST
-const CLOSE_MIN = 15 * 60 + 30; // 3:30 PM IST
+const CLOSE_MIN = 15 * 60 + 30; // 3:30 PM IST: cash market (stocks)
+const FNO_CLOSE_MIN = 15 * 60 + 40; // 3:40 PM IST: NSE index / stock derivatives (NFO_ codes), since 3 Aug 2026
 
-/** NSE/BSE regular session: Mon–Fri, 9:15 AM–3:30 PM IST. Exchange holidays are not known here. */
-export function marketOpen(ms = Date.now()): boolean {
+/** True for NSE F&O contracts (scrip codes like NFO_51011). */
+export const isFno = (code?: string) => !!code && code.startsWith('NFO_');
+
+/**
+ * Regular session: Mon–Fri from 9:15 AM IST; 3:30 PM close for stocks, 3:40 PM for F&O contracts (pass the scrip
+ * `code`). Exchange holidays are not known here.
+ */
+export function marketOpen(ms = Date.now(), code?: string): boolean {
   const weekday = (istDayOf(ms) + 4) % 7; // 1970-01-01 was a Thursday; 0 = Sunday
   if (weekday === 0 || weekday === 6) return false;
   const m = istMinutes(ms);
-  return m >= OPEN_MIN && m < CLOSE_MIN;
+  return m >= OPEN_MIN && m < (isFno(code) ? FNO_CLOSE_MIN : CLOSE_MIN);
 }
 
-export type Result = { ok: true } | { ok: false; error: string };
+export const closedMessage = (code?: string) =>
+  `Market is closed. Trading is allowed Mon–Fri, 9:15 AM–${isFno(code) ? '3:40' : '3:30'} PM IST.`;
+
+export type Result = { ok: true; oid?: string } | { ok: false; error: string };
 /** Outcome of a pure account transition: the next account, or an error. */
 export type Outcome = { ok: true; next: Paper } | { ok: false; error: string };
 
-const CLOSED = { ok: false as const, error: 'Market is closed. Trading is allowed Mon–Fri, 9:15 AM–3:30 PM IST.' };
+const closed = (code?: string) => ({ ok: false as const, error: closedMessage(code) });
 
 const record = (p: Paper, t: Omit<Trade, 'id' | 'ts'>, now: number): Trade[] =>
   [{ id: now + Math.random(), ts: now, ...t }, ...p.trades].slice(0, 500);
@@ -64,11 +99,12 @@ type StockRef = { code: string; name: string };
 
 /** Delivery buy / sell. */
 export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty: number, price: number, now = Date.now()): Outcome {
-  if (!marketOpen(now)) return CLOSED;
+  if (!marketOpen(now, stock.code)) return closed(stock.code);
   const bad = badInput(qty, price);
   if (bad) return bad;
   const value = qty * price;
   const held = p.positions.find((x) => x.code === stock.code);
+  const oid = held?.oid ?? newOid(now); // buying more adds to the order you already have
   let realized = 0;
   let positions: Position[];
   let cash: number;
@@ -80,7 +116,7 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
       ? p.positions.map((x) => x.code === stock.code
           ? { ...x, qty: x.qty + qty, avg: (x.avg * x.qty + value) / (x.qty + qty) }
           : x)
-      : [...p.positions, { code: stock.code, name: stock.name, qty, avg: price }];
+      : [...p.positions, { oid, code: stock.code, name: stock.name, qty, avg: price }];
   } else {
     if (!held || held.qty < qty) return { ok: false, error: `You only hold ${held?.qty ?? 0} of ${stock.name}` };
     cash = p.cash + value;
@@ -94,7 +130,7 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
     ok: true,
     next: {
       ...p, cash, positions,
-      trades: record(p, { side, code: stock.code, name: stock.name, qty, price, realized }, now),
+      trades: record(p, { side, oid, code: stock.code, name: stock.name, qty, price, realized }, now),
       realized: p.realized + realized,
     },
   };
@@ -102,30 +138,31 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
 
 /** Intraday sell without holding the stock (short). The sale value is blocked as margin until it is closed. */
 export function openShort(p: Paper, stock: StockRef, qty: number, price: number, now = Date.now()): Outcome {
-  if (!marketOpen(now)) return CLOSED;
+  if (!marketOpen(now, stock.code)) return closed(stock.code);
   const bad = badInput(qty, price);
   if (bad) return bad;
   const margin = qty * price;
   if (margin > p.cash + 1e-9) return { ok: false, error: `Not enough margin (₹${p.cash.toFixed(2)} available)` };
   const day = istDayOf(now);
   const open = p.shorts.find((s) => s.code === stock.code && s.day === day);
+  const oid = open?.oid ?? newOid(now); // selling more the same day adds to the same order
   const shorts = open
     ? p.shorts.map((s) => s === open ? { ...s, qty: s.qty + qty, entry: (s.entry * s.qty + margin) / (s.qty + qty) } : s)
-    : [...p.shorts, { code: stock.code, name: stock.name, qty, entry: price, day }];
+    : [...p.shorts, { oid, code: stock.code, name: stock.name, qty, entry: price, day }];
   return {
     ok: true,
     next: {
       ...p, shorts, cash: p.cash - margin,
-      trades: record(p, { side: 'SELL', product: 'INTRADAY', code: stock.code, name: stock.name, qty, price, realized: 0 }, now),
+      trades: record(p, { side: 'SELL', product: 'INTRADAY', oid, code: stock.code, name: stock.name, qty, price, realized: 0 }, now),
     },
   };
 }
 
 /** Buy back (part of) an intraday short at `price`, releasing the margin and booking profit/loss. */
-export function closeShort(p: Paper, code: string, qty: number, price: number, auto = false, now = Date.now()): Outcome {
+export function closeShort(p: Paper, code: string, qty: number, price: number, auto = false, now = Date.now(), oid?: string): Outcome {
   const bad = badInput(qty, price);
   if (bad) return bad;
-  const s = p.shorts.find((x) => x.code === code);
+  const s = p.shorts.find((x) => (oid ? x.oid === oid : x.code === code));
   if (!s || s.qty < qty) return { ok: false, error: 'No such intraday position' };
   const realized = (s.entry - price) * qty;
   const shorts = p.shorts
@@ -136,10 +173,19 @@ export function closeShort(p: Paper, code: string, qty: number, price: number, a
     next: {
       ...p, shorts,
       cash: p.cash + s.entry * qty + realized,
-      trades: record(p, { side: 'BUY', product: 'INTRADAY', auto: auto || undefined, code, name: s.name, qty, price, realized }, now),
+      trades: record(p, { side: 'BUY', product: 'INTRADAY', auto: auto || undefined, oid: s.oid, code, name: s.name, qty, price, realized }, now),
       realized: p.realized + realized,
     },
   };
+}
+
+/** Closes one whole order by its order id (a holding is sold, an intraday sell is bought back) at `price`. */
+export function exitOrder(p: Paper, oid: string, price: number, auto = false, now = Date.now()): Outcome {
+  const h = p.positions.find((x) => x.oid === oid);
+  if (h) return placeOrder(p, 'SELL', { code: h.code, name: h.name }, h.qty, price, now);
+  const s = p.shorts.find((x) => x.oid === oid);
+  if (s) return marketOpen(now, s.code) ? closeShort(p, s.code, s.qty, price, auto, now, oid) : closed(s.code);
+  return { ok: false, error: `Order #${oid} is already closed` };
 }
 
 /**

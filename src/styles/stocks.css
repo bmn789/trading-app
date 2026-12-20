@@ -13,12 +13,14 @@
   --bg: #f7f8fa; --surface: #fff; --ink: #1a1d23; --ink-2: #4a5160; --line: #2563eb;
   --border: #d9dde5; --err: #b42318; --err-bg: #fef3f2; --ok: #067647;
   --up: #067647; --down: #b42318; --grid: #eceff4; --pill-ink: #fff;
+  --intraday: #b45309; --delivery: #2563eb;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0f1218; --surface: #171b23; --ink: #e8ebf1; --ink-2: #b4bccb; --line: #6ea0ff;
     --border: #2c3341; --err: #ff9d94; --err-bg: #2a1614; --ok: #75e0a7;
     --up: #3fcf8e; --down: #ff7b72; --grid: #232a36; --pill-ink: #0f1218;
+    --intraday: #fbbf24; --delivery: #6ea0ff;
   }
 }
 
@@ -201,6 +203,26 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .mi-actions { display: inline-flex; gap: 2px; }
 .mi-actions button { height: 24px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font-size: 13px; cursor: pointer; }
 .mi-actions button:hover { background: var(--border); }
+/* MA Auto: inline settings under the switch */
+.ma-set { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px; }
+.ma-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.ma-grid label, .ma-sell { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--ink-2); }
+.ma-grid input, .ma-grid select, .ma-sell select { width: 100%; min-width: 0; }
+.ma-seg { grid-template-columns: repeat(3, 1fr); }
+.ma-seg button { padding: 4px 2px; font-size: 12px; border-radius: 7px; cursor: pointer; }
+.ma-seg button.on { background: var(--line); color: var(--pill-ink); }
+.ma-seg2 { grid-template-columns: 1fr 1fr; }
+.ma-trade { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); color: var(--ink); text-align: left; cursor: pointer; }
+.ma-trade small { display: block; font-size: 10.5px; color: var(--ink-2); }
+.ma-trade.on { border-color: var(--line); }
+.ma-trade:disabled { opacity: .5; cursor: not-allowed; }
+.ma-pos { display: grid; gap: 2px; margin: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-size: 11.5px; }
+.ma-pos > div { display: flex; justify-content: space-between; gap: 8px; }
+.ma-pos dt { color: var(--ink-2); }
+.ma-pos dd { margin: 0; font-weight: 600; color: var(--ink); }
+.ma-status { font-size: 11px; color: var(--ink-2); }
+.ma-status.ok { color: var(--up); }
+.ma-status.err { color: var(--down); }
 .sw { position: relative; width: 34px; height: 20px; border-radius: 999px; background: var(--border); transition: background .15s; }
 .sw i { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
 .sw.on { background: var(--line); }
@@ -305,6 +327,12 @@ button.sell { background: var(--down); color: var(--pill-ink); }
 .hd-tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); align-self: flex-start; }
 .hd-tabs button { border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); font-weight: 600; padding: 7px 16px; }
 .hd-tabs button.on { background: var(--ink); color: var(--surface); }
+/* Product badge (Trade history): Intraday = amber, Delivery = blue */
+.ty { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 1.4; }
+.ty-intraday { color: var(--intraday); background: color-mix(in srgb, var(--intraday) 15%, transparent); }
+.ty-delivery { color: var(--delivery); background: color-mix(in srgb, var(--delivery) 14%, transparent); }
+.hd-sec-title { margin: 14px 0 6px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.hd-sec-title:first-child { margin-top: 0; }
 .hd-tabs-sm { display: grid; grid-template-columns: 1fr 1fr; }
 .hd-tabs-sm button { padding: 6px 8px; font-size: 12px; }
 .tp-close { margin-top: 4px; padding: 3px 8px; font-size: 11px; }

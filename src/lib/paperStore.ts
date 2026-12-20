@@ -5,7 +5,7 @@ import { freshAccount, type Paper, type Result } from './paperCore';
  * Paper trading (fake money). The account lives in MongoDB and every change goes through the /api/paper/* routes,
  * which hold the trading rules (see paperCore.ts). This module keeps an in-memory copy for React.
  */
-export { START_CASH, inr, marketOpen, istDayOf } from './paperCore';
+export { START_CASH, inr, marketOpen, istDayOf, DUP_SIGNAL, isFno, closedMessage } from './paperCore';
 export type { Paper, Position, Short, Trade, Result } from './paperCore';
 
 let cache: Paper | null = null;
@@ -32,6 +32,12 @@ async function api<T>(url: string, init?: RequestInit): Promise<{ status: number
   return { status: res.status, body };
 }
 
+/** Always re-reads the account from the database and returns it (use before an automatic order decides what to do). */
+export async function fetchAccount(): Promise<Paper> {
+  await loadAccount(true);
+  return get();
+}
+
 /** Loads the account from the server (once; pass `force` to reload). */
 export function loadAccount(force = false): Promise<void> {
   if (cache && !force) return Promise.resolve();
@@ -55,23 +61,30 @@ async function order(payload: Record<string, unknown>): Promise<Result> {
   try {
     const { body } = await api<OrderResponse>('/api/paper/orders', { method: 'POST', body: JSON.stringify(payload) });
     if (body.account) set(body.account);
-    return body.ok ? { ok: true } : { ok: false, error: body.error ?? 'Order failed' };
+    return body.ok ? { ok: true, oid: body.account?.trades[0]?.oid } : { ok: false, error: body.error ?? 'Order failed' };
   } catch {
     return { ok: false, error: 'Network error. Please try again.' };
   }
 }
 
+// `signal` (automatic trades only): unique id of the signal behind the order. The server refuses to fill the same
+// signal twice, so duplicate tabs / retries can't double-trade.
+
 /** Delivery buy / sell. */
-export const placeOrder = (side: 'BUY' | 'SELL', stock: { code: string; name: string }, qty: number, price: number) =>
-  order({ type: side === 'BUY' ? 'buy' : 'sell', code: stock.code, name: stock.name, qty, price });
+export const placeOrder = (side: 'BUY' | 'SELL', stock: { code: string; name: string }, qty: number, price: number, signal?: string) =>
+  order({ type: side === 'BUY' ? 'buy' : 'sell', code: stock.code, name: stock.name, qty, price, signal });
 
 /** Intraday sell without holding the stock (short). */
-export const openShort = (stock: { code: string; name: string }, qty: number, price: number) =>
-  order({ type: 'short', code: stock.code, name: stock.name, qty, price });
+export const openShort = (stock: { code: string; name: string }, qty: number, price: number, signal?: string) =>
+  order({ type: 'short', code: stock.code, name: stock.name, qty, price, signal });
 
 /** Buy back (part of) an intraday short. */
-export const closeShort = (code: string, qty: number, price: number, auto = false) =>
-  order({ type: 'cover', code, qty, price, auto });
+export const closeShort = (code: string, qty: number, price: number, auto = false, signal?: string) =>
+  order({ type: 'cover', code, qty, price, auto, signal });
+
+/** Closes the whole order with this order id (sells a holding / buys back an intraday sell). */
+export const exitOrder = (oid: string, price: number, signal?: string, auto = false) =>
+  order({ type: 'exit', oid, price, auto, signal });
 
 let squaring = false;
 /** Asks the server to square off intraday shorts that are due. */

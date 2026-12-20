@@ -15,6 +15,19 @@ export type Pt = { ts: number; price: number };
 export type Tool = 'h' | 'line2' | 'line3';
 export type Drawing = { id: number; kind: Tool; pts: Pt[]; style: Style };
 
+/** Settings of the "MA Auto" signal (auto paper-trades when two moving averages cross). Whether paper trading is started is deliberately not saved. */
+export type MaAutoSettings = {
+  fast: number; // period of the faster MA
+  slow: number; // period of the slower MA
+  kind: 'sma' | 'ema';
+  mode: 'both' | 'buy' | 'sell';
+  qty: number; // shares per trade
+  product: 'delivery' | 'intraday'; // delivery: buy, then sell what you hold · intraday: sell (short) first, buy back to close
+  exitOnly: boolean; // true: you open the position yourself, MA Auto only exits the one you pick (whole quantity)
+};
+
+export const MA_AUTO_DEFAULTS: MaAutoSettings = { fast: 9, slow: 21, kind: 'ema', mode: 'both', qty: 1, product: 'delivery', exitOnly: false };
+
 export type SavedChart = {
   stock: Stock | null;
   interval: string;
@@ -31,6 +44,8 @@ export type SavedChart = {
   bcSettings: PowerSettings;
   obOn: boolean; // open-candle breakout signal
   obVisible: boolean;
+  maOn: boolean; // MA Auto lines + crossovers shown on the chart (trading itself always starts off)
+  maAuto: MaAutoSettings;
   drawings: Record<string, Drawing[]>; // per scrip code
   lastStyle: Style;
 };
@@ -51,6 +66,8 @@ export const defaultChart = (): SavedChart => ({
   bcSettings: { ...POWER_DEFAULTS },
   obOn: false,
   obVisible: true,
+  maOn: false,
+  maAuto: { ...MA_AUTO_DEFAULTS },
   drawings: {},
   lastStyle: { color: PALETTE[0], width: 2 },
 });
@@ -80,7 +97,7 @@ export function sanitizeChart(raw: unknown): Partial<SavedChart> {
   if (typeof raw.interval === 'string' && INTERVALS.includes(raw.interval)) out.interval = raw.interval;
   if (raw.chartType === 'line' || raw.chartType === 'candle') out.chartType = raw.chartType;
   if (Array.isArray(raw.indicators)) out.indicators = raw.indicators.filter(isIndicator);
-  for (const k of ['crossOn', 'srOn', 'srVisible', 'glOn', 'macdOn', 'lsrOn', 'bcOn', 'bcVisible', 'obOn', 'obVisible'] as const) {
+  for (const k of ['crossOn', 'srOn', 'srVisible', 'glOn', 'macdOn', 'lsrOn', 'bcOn', 'bcVisible', 'obOn', 'obVisible', 'maOn'] as const) {
     if (typeof raw[k] === 'boolean') out[k] = raw[k];
   }
   if (isObj(raw.bcSettings)) {
@@ -99,6 +116,21 @@ export function sanitizeChart(raw: unknown): Partial<SavedChart> {
       labels: bool(s.labels, d.labels),
       buyColor: col(s.buyColor, d.buyColor),
       sellColor: col(s.sellColor, d.sellColor),
+    };
+  }
+  if (isObj(raw.maAuto)) {
+    const s = raw.maAuto;
+    const d = MA_AUTO_DEFAULTS;
+    const int = (v: unknown, def: number, lo: number, hi: number) =>
+      typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : def;
+    out.maAuto = {
+      fast: int(s.fast, d.fast, 1, 1000),
+      slow: int(s.slow, d.slow, 1, 1000),
+      kind: s.kind === 'sma' || s.kind === 'ema' ? s.kind : d.kind,
+      mode: s.mode === 'both' || s.mode === 'buy' || s.mode === 'sell' ? s.mode : d.mode,
+      qty: int(s.qty, d.qty, 1, 100000),
+      product: s.product === 'delivery' || s.product === 'intraday' ? s.product : d.product,
+      exitOnly: typeof s.exitOnly === 'boolean' ? s.exitOnly : d.exitOnly,
     };
   }
   if (isObj(raw.drawings)) {

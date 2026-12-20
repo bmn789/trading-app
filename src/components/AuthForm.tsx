@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type SubmitEvent } from 'react';
 
 /** Login / signup form. On success it goes to the dashboard; signed-in visitors are sent there straight away. */
 export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
@@ -12,7 +12,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => { if (r.ok) location.href = '/'; }).catch(() => {});
   }, []);
 
-  const submit = async (e: FormEvent) => {
+  const submit = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (busy) return;
     setBusy(true);

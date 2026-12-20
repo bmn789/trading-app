@@ -9,6 +9,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
+    "scrip:csv": "node --use-system-ca --env-file=.env scripts/build-scrip-codes.mjs",
     "astro": "astro"
   },
   "dependencies": {

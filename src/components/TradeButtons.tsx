@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { inr, marketOpen, openShort, placeOrder, usePaper } from '../lib/paperStore';
+import { closedMessage, inr, marketOpen, openShort, placeOrder, usePaper } from '../lib/paperStore';
 
 type Product = 'DELIVERY' | 'INTRADAY';
 
@@ -17,6 +17,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   const [busy, setBusy] = useState(false);
 
   if (!stock) return null;
+  const tradable = marketOpen(Date.now(), stock.code); // F&O contracts trade until 3:40 PM, stocks until 3:30 PM
   const held = paper.positions.find((p) => p.code === stock.code)?.qty ?? 0;
   const n = parseInt(qty, 10) || 0;
   const cost = price ? n * price : 0;
@@ -45,10 +46,10 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   return (
     <>
       <div className="trade-btns">
-        <button type="button" className="buy" disabled={price == null || !marketOpen()}
-          title={marketOpen() ? undefined : 'Market closed (Mon–Fri, 9:15 AM–3:30 PM IST)'} onClick={() => open('BUY')}>Buy</button>
-        <button type="button" className="sell" disabled={price == null || !marketOpen()}
-          title={marketOpen() ? undefined : 'Market closed (Mon–Fri, 9:15 AM–3:30 PM IST)'} onClick={() => open('SELL')}>Sell</button>
+        <button type="button" className="buy" disabled={price == null || !tradable}
+          title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('BUY')}>Buy</button>
+        <button type="button" className="sell" disabled={price == null || !tradable}
+          title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('SELL')}>Sell</button>
         {done && <span className="msg-ok text-xs">{done}</span>}
       </div>
 

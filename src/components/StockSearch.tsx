@@ -24,18 +24,22 @@ function parseLine(line: string): string[] {
 }
 
 let cache: Promise<Stock[]> | null = null;
-/** Loads src/data/scrip_codes.csv lazily (separate chunk, only when the modal first opens). */
+const parseCsv = (raw: string): Stock[] =>
+  raw
+    .split(/\r?\n/)
+    .slice(1)
+    .filter(Boolean)
+    .map((l) => {
+      const [name, code] = parseLine(l);
+      return { name, code };
+    });
+
+/**
+ * Loads src/data/scrip_codes.csv (stocks + NIFTY / BANKNIFTY options, built by `npm run scrip:csv`)
+ * lazily: separate chunk, only when the modal first opens.
+ */
 export function loadStocks(): Promise<Stock[]> {
-  cache ??= import('../data/scrip_codes.csv?raw').then((m) =>
-    m.default
-      .split(/\r?\n/)
-      .slice(1)
-      .filter(Boolean)
-      .map((l) => {
-        const [name, code] = parseLine(l);
-        return { name, code };
-      }),
-  );
+  cache ??= import('../data/scrip_codes.csv?raw').then((m) => parseCsv(m.default));
   return cache;
 }
 

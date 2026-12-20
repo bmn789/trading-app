@@ -1,6 +1,7 @@
 import type { MiddlewareHandler } from "astro";
 import { getDb } from "./lib/server/db";
 import { getSecret } from "astro:env/server";
+import { json } from "./lib/server/auth";
 
 // process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
@@ -22,14 +23,18 @@ export const onRequest: MiddlewareHandler = async (context, next) => {
     if (context.url.pathname.startsWith("/api/")) {
         try {
             await getDb();
-        } catch (e) {
+        } catch (e:any) {
             console.error("MongoDB connection failed:", e);
-            return new Response(JSON.stringify({ error: "Database unavailable" }), {
-                status: 503,
-                headers: { "Content-Type": "application/json" },
-            });
+            return json({ message:  "Database unavailable" }, 503);
         }
     }
 
-    return next();
+    try {
+        return await next();
+    } catch (e: any) {
+        console.error("Middleware error:", e.message);
+        return json({ message: e.message, error: "Internal Server Error" }, 500);
+    }
+
+
 };

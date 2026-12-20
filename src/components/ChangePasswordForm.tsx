@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 
 const MIN = 4;
 
@@ -24,7 +24,7 @@ export default function ChangePasswordForm() {
   const changingPassword = !!f.newPassword;
 
   // Step 1: validate, then ask for confirmation.
-  const review = (e: FormEvent) => {
+  const review = (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     setError('');
     if (!changingEmail && !changingPassword) return setError('Enter a new email or a new password');

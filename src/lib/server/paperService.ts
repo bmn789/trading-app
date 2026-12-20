@@ -1,9 +1,10 @@
-import { freshAccount, type Paper } from '../paperCore';
+import { freshAccount, withOids, type Paper } from '../paperCore';
 import { getDb } from './db';
 
 type AccountDoc = Paper & { userId: unknown; version: number };
 
-const strip = ({ cash, positions, shorts, trades, realized }: AccountDoc): Paper => ({ cash, positions, shorts, trades, realized });
+const strip = ({ cash, positions, shorts, trades, realized, signals }: AccountDoc): Paper =>
+  withOids({ cash, positions, shorts, trades, realized, signals: signals ?? [] });
 
 async function col() {
   return (await getDb()).collection<AccountDoc>('paper_accounts');
