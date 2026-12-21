@@ -16,7 +16,7 @@ const MODES: { id: MaAutoSettings['mode']; label: string }[] = [
 ];
 const PRODUCTS: { id: MaAutoSettings['product']; label: string; tip: string }[] = [
   { id: 'delivery', label: 'Delivery', tip: 'Buy signal buys · sell signal sells shares you hold' },
-  { id: 'intraday', label: 'Intraday', tip: 'Sell signal sells first (short) · buy signal buys it back. Squared off at 3:20 PM' },
+  { id: 'intraday', label: 'Intraday', tip: 'No holding needed: a buy signal buys, a sell signal sells. A signal against an open intraday position closes it. Squared off at 3:20 PM' },
 ];
 
 const ENTRIES: { exitOnly: boolean; label: string; tip: string }[] = [
@@ -25,10 +25,10 @@ const ENTRIES: { exitOnly: boolean; label: string; tip: string }[] = [
 ];
 
 /** An open order (order id) in the charted stock that Exit-only mode can close. */
-export type ExitItem = { oid: string; kind: 'delivery' | 'intraday'; label: string; qty: number; entry: number };
+export type ExitItem = { oid: string; kind: 'delivery' | 'intraday'; long?: boolean; label: string; qty: number; entry: number };
 
-/** Unrealised profit / loss of an open position at `price`: a delivery holding gains when the price rises, an intraday sell when it falls. */
-export const openPnl = (i: ExitItem, price: number) => (i.kind === 'delivery' ? price - i.entry : i.entry - price) * i.qty;
+/** Unrealised profit / loss of an open position at `price`: a delivery holding or intraday buy gains when the price rises, an intraday sell when it falls. */
+export const openPnl = (i: ExitItem, price: number) => (i.kind === 'delivery' || i.long ? price - i.entry : i.entry - price) * i.qty;
 
 /**
  * "MA Auto" row for the Signals tab. The first switch draws the fast / slow moving averages and marks their
@@ -98,6 +98,11 @@ export default function MaAutoPanel({
               className={exit === e.exitOnly ? 'on' : ''} onClick={() => onChange({ exitOnly: e.exitOnly })}>{e.label}</button>
           ))}
         </div>
+        <label className="ma-reverse" title="Trade against the crossover: sell on a buy signal, buy on a sell signal"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+          <input type="checkbox" checked={settings.reverse} onChange={(e) => onChange({ reverse: e.target.checked })} />
+          Reverse (sell on buy signal, buy on sell signal)
+        </label>
         {exit ? (
           <>
             <label className="ma-sell" title="Pick an open order of this stock by its order id. MA Auto closes all of it on the opposite crossover">Exit order
@@ -117,7 +122,7 @@ export default function MaAutoPanel({
                   </dd></div>
               </dl>
             )}
-            <div className="ma-status">Delivery sells on a down-cross · intraday buys back on an up-cross. You enter yourself (Trade tab).</div>
+            <div className="ma-status">Delivery and intraday buys are sold on a sell signal · intraday sells are bought back on a buy signal{settings.reverse ? ' (reversed: signals are flipped)' : ''}. You enter yourself (Trade tab).</div>
           </>
         ) : (
           <>

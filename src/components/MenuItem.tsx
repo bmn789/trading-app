@@ -13,6 +13,7 @@ export const ICONS = {
   levels: svg(<><path d="M3 7h18M3 17h18" strokeDasharray="3 3" /><path d="M12 9v6M9.5 11.5L12 9l2.5 2.5" /></>),
   dashboard: svg(<><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="4" rx="1" /><rect x="13" y="10" width="7" height="10" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /></>),
   dots: svg(<><path d="M3 12h18" /><path d="M6 12V7M10 12v6M14 12V5M18 12v4" /><circle cx="6" cy="7" r="1.3" /><circle cx="10" cy="18" r="1.3" /><circle cx="14" cy="5" r="1.3" /><circle cx="18" cy="16" r="1.3" /></>),
+  auto: svg(<><path d="M20 12a8 8 0 0 1-13.7 5.6M4 12a8 8 0 0 1 13.7-5.6" /><path d="M17.7 3v3.6h-3.6M6.3 21v-3.6h3.6" /></>),
   candle: svg(<><path d="M12 3v4M12 17v4" /><rect x="8" y="7" width="8" height="10" rx="1" /></>),
 };
 

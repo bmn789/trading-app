@@ -2,9 +2,9 @@
  * Paper trading rules (fake money), as pure functions over a `Paper` account. Used by the server
  * (src/lib/server/paperService.ts) which persists the account in MongoDB, and by the browser for types/helpers.
  *  - Delivery: buy adds to a position at the weighted average price; sell reduces it and books profit/loss.
- *  - Intraday: you may sell a stock you do not hold (short). The sale value is blocked as margin and the
- *    position must be closed (bought back) the same day; it is squared off automatically at 3:20 PM IST,
- *    or at that day's closing price if the app is opened later.
+ *  - Intraday: you may sell a stock you do not hold (short) or buy it first (long). The trade value is blocked
+ *    as margin and the position must be closed (bought back / sold) the same day; it is squared off automatically
+ *    at 3:20 PM IST, or at that day's closing price if the app is opened later.
  * Instruments are keyed by scrip code, so anything the price API can quote works the same way.
  */
 export const START_CASH = 100000; // ₹1 lakh
@@ -15,14 +15,22 @@ export const SQUARE_OFF_MIN = 15 * 60 + 20; // 3:20 PM IST
  * order (same oid); selling it all closes the order, and a later buy opens a new one. Orders are closed by oid.
  */
 export type Position = { oid: string; code: string; name: string; qty: number; avg: number };
-/** Open intraday short: sold at `entry`, must be bought back on the same IST day (`day`). Selling more adds to the same order. */
-export type Short = { oid: string; code: string; name: string; qty: number; entry: number; day: number };
+/**
+ * Open intraday position, closed on the same IST day (`day`). Default is a short: sold at `entry`, bought back later.
+ * `long: true` is the other way round: bought at `entry`, sold later. Trading more adds to the same order.
+ */
+export type Short = { oid: string; code: string; name: string; qty: number; entry: number; day: number; long?: boolean };
+
+/** Profit / loss of (part of) an intraday position at `price`: a long gains when the price rises, a short when it falls. */
+export const intradayPnl = (s: { entry: number; qty: number; long?: boolean }, price: number, qty = s.qty) =>
+  (s.long ? price - s.entry : s.entry - price) * qty;
 export type Trade = {
   id: number;
   oid?: string; // the order this trade belongs to (absent on trades from before order ids)
   ts: number;
   side: 'BUY' | 'SELL';
   product?: 'INTRADAY'; // absent = delivery
+  long?: boolean; // intraday trade of a long position (BUY opens it, SELL closes it); absent = a short (SELL opens, BUY closes)
   auto?: boolean; // closed by the automatic square-off
   code: string;
   name: string;
@@ -136,35 +144,50 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
   };
 }
 
-/** Intraday sell without holding the stock (short). The sale value is blocked as margin until it is closed. */
-export function openShort(p: Paper, stock: StockRef, qty: number, price: number, now = Date.now()): Outcome {
+/**
+ * Opens (or adds to) an intraday position without holding the stock: `side` SELL = short, BUY = long.
+ * The trade value is blocked as margin until it is closed. A stock can't be long and short on the same day at once:
+ * trade against an open intraday position by closing it first.
+ */
+export function openIntraday(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty: number, price: number, now = Date.now()): Outcome {
   if (!marketOpen(now, stock.code)) return closed(stock.code);
   const bad = badInput(qty, price);
   if (bad) return bad;
+  const long = side === 'BUY';
+  const day = istDayOf(now);
+  const same = p.shorts.find((s) => s.code === stock.code && s.day === day);
+  if (same && !!same.long !== long) {
+    return { ok: false, error: `You already have an intraday ${same.long ? 'buy' : 'sell'} in ${stock.name}. Close it first` };
+  }
   const margin = qty * price;
   if (margin > p.cash + 1e-9) return { ok: false, error: `Not enough margin (₹${p.cash.toFixed(2)} available)` };
-  const day = istDayOf(now);
-  const open = p.shorts.find((s) => s.code === stock.code && s.day === day);
-  const oid = open?.oid ?? newOid(now); // selling more the same day adds to the same order
-  const shorts = open
-    ? p.shorts.map((s) => s === open ? { ...s, qty: s.qty + qty, entry: (s.entry * s.qty + margin) / (s.qty + qty) } : s)
-    : [...p.shorts, { oid, code: stock.code, name: stock.name, qty, entry: price, day }];
+  const oid = same?.oid ?? newOid(now); // trading more the same day adds to the same order
+  const shorts = same
+    ? p.shorts.map((s) => s === same ? { ...s, qty: s.qty + qty, entry: (s.entry * s.qty + margin) / (s.qty + qty) } : s)
+    : [...p.shorts, { oid, code: stock.code, name: stock.name, qty, entry: price, day, ...(long ? { long: true } : {}) }];
   return {
     ok: true,
     next: {
       ...p, shorts, cash: p.cash - margin,
-      trades: record(p, { side: 'SELL', product: 'INTRADAY', oid, code: stock.code, name: stock.name, qty, price, realized: 0 }, now),
+      trades: record(p, { side, product: 'INTRADAY', ...(long ? { long: true } : {}), oid, code: stock.code, name: stock.name, qty, price, realized: 0 }, now),
     },
   };
 }
 
-/** Buy back (part of) an intraday short at `price`, releasing the margin and booking profit/loss. */
+/** Intraday sell without holding the stock (short). */
+export const openShort = (p: Paper, stock: StockRef, qty: number, price: number, now = Date.now()): Outcome =>
+  openIntraday(p, 'SELL', stock, qty, price, now);
+
+/**
+ * Closes (part of) an intraday position at `price`, releasing the margin and booking profit/loss:
+ * buys back a short, or sells a long. Pass `oid` to pick the order (otherwise the first one in this stock).
+ */
 export function closeShort(p: Paper, code: string, qty: number, price: number, auto = false, now = Date.now(), oid?: string): Outcome {
   const bad = badInput(qty, price);
   if (bad) return bad;
   const s = p.shorts.find((x) => (oid ? x.oid === oid : x.code === code));
   if (!s || s.qty < qty) return { ok: false, error: 'No such intraday position' };
-  const realized = (s.entry - price) * qty;
+  const realized = intradayPnl(s, price, qty);
   const shorts = p.shorts
     .map((x) => (x === s ? { ...x, qty: x.qty - qty } : x))
     .filter((x) => x.qty > 0);
@@ -173,13 +196,13 @@ export function closeShort(p: Paper, code: string, qty: number, price: number, a
     next: {
       ...p, shorts,
       cash: p.cash + s.entry * qty + realized,
-      trades: record(p, { side: 'BUY', product: 'INTRADAY', auto: auto || undefined, oid: s.oid, code, name: s.name, qty, price, realized }, now),
+      trades: record(p, { side: s.long ? 'SELL' : 'BUY', product: 'INTRADAY', ...(s.long ? { long: true } : {}), auto: auto || undefined, oid: s.oid, code: s.code, name: s.name, qty, price, realized }, now),
       realized: p.realized + realized,
     },
   };
 }
 
-/** Closes one whole order by its order id (a holding is sold, an intraday sell is bought back) at `price`. */
+/** Closes one whole order by its order id (a holding is sold, an intraday sell is bought back, an intraday buy is sold) at `price`. */
 export function exitOrder(p: Paper, oid: string, price: number, auto = false, now = Date.now()): Outcome {
   const h = p.positions.find((x) => x.oid === oid);
   if (h) return placeOrder(p, 'SELL', { code: h.code, name: h.name }, h.qty, price, now);
@@ -189,7 +212,7 @@ export function exitOrder(p: Paper, oid: string, price: number, auto = false, no
 }
 
 /**
- * Squares off intraday shorts that are due: from 3:20 PM IST on the entry day, or straight away if the entry
+ * Squares off intraday positions (short or long) that are due: from 3:20 PM IST on the entry day, or straight away if the entry
  * day is over (at that day's closing price when known, otherwise the latest price).
  */
 export function squareOffDue(
@@ -205,7 +228,7 @@ export function squareOffDue(
     if (s.day < today) px = dayCloses[s.code]?.[s.day] ?? prices[s.code];
     else if (istMinutes(now) >= SQUARE_OFF_MIN) px = prices[s.code];
     if (!px) continue;
-    const r = closeShort(acc, s.code, s.qty, px, true, now);
+    const r = closeShort(acc, s.code, s.qty, px, true, now, s.oid);
     if (r.ok) acc = r.next;
   }
   return acc;

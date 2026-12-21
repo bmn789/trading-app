@@ -5,7 +5,7 @@ import { freshAccount, type Paper, type Result } from './paperCore';
  * Paper trading (fake money). The account lives in MongoDB and every change goes through the /api/paper/* routes,
  * which hold the trading rules (see paperCore.ts). This module keeps an in-memory copy for React.
  */
-export { START_CASH, inr, marketOpen, istDayOf, DUP_SIGNAL, isFno, closedMessage } from './paperCore';
+export { START_CASH, inr, marketOpen, istDayOf, DUP_SIGNAL, isFno, closedMessage, intradayPnl } from './paperCore';
 export type { Paper, Position, Short, Trade, Result } from './paperCore';
 
 let cache: Paper | null = null;
@@ -78,9 +78,13 @@ export const placeOrder = (side: 'BUY' | 'SELL', stock: { code: string; name: st
 export const openShort = (stock: { code: string; name: string }, qty: number, price: number, signal?: string) =>
   order({ type: 'short', code: stock.code, name: stock.name, qty, price, signal });
 
-/** Buy back (part of) an intraday short. */
-export const closeShort = (code: string, qty: number, price: number, auto = false, signal?: string) =>
-  order({ type: 'cover', code, qty, price, auto, signal });
+/** Intraday buy without holding the stock (long): sell it back the same day. */
+export const openLong = (stock: { code: string; name: string }, qty: number, price: number, signal?: string) =>
+  order({ type: 'ibuy', code: stock.code, name: stock.name, qty, price, signal });
+
+/** Close (part of) an intraday position: buys back a short, or sells a long. `oid` picks the order. */
+export const closeShort = (code: string, qty: number, price: number, auto = false, signal?: string, oid?: string) =>
+  order({ type: 'cover', code, qty, price, auto, signal, oid });
 
 /** Closes the whole order with this order id (sells a holding / buys back an intraday sell). */
 export const exitOrder = (oid: string, price: number, signal?: string, auto = false) =>

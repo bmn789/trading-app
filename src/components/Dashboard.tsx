@@ -122,9 +122,9 @@ export default function Dashboard() {
                     <td>{t.qty}</td>
                     <td>{inr(t.price)}</td>
                     <td>{inr(t.qty * t.price)}</td>
-                    {/* P&L is booked when a position is closed: a delivery SELL, or the BUY that buys back an intraday sell */}
+                    {/* P&L is booked when a position is closed: a delivery SELL, the BUY that buys back an intraday sell, or the SELL that closes an intraday buy */}
                     {(() => {
-                      const closes = t.product === 'INTRADAY' ? t.side === 'BUY' : t.side === 'SELL';
+                      const closes = t.product === 'INTRADAY' ? t.side === (t.long ? 'SELL' : 'BUY') : t.side === 'SELL';
                       return <td className={closes ? cls(t.realized) : ''}>{closes ? inr(t.realized) : '—'}</td>;
                     })()}
                   </tr>

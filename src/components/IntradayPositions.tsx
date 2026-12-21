@@ -1,21 +1,22 @@
-import { closeShort, inr, usePaper } from '../lib/paperStore';
+import { closeShort, inr, intradayPnl, usePaper } from '../lib/paperStore';
 
 const cls = (n: number) => (n > 0 ? 'up' : n < 0 ? 'down' : '');
 const signed = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`;
 
-/** Open intraday (short) positions with a "Buy to close" button. `compact` = narrow list for the right menu. */
+/** Open intraday positions (sold first = "Buy to close", bought first = "Sell to close"). `compact` = narrow list for the right menu. */
 export default function IntradayPositions({ prices, compact = false }: { prices: Record<string, number>; compact?: boolean }) {
   const { shorts } = usePaper();
 
   const rows = shorts.map((s) => {
     const ltp = prices[s.code];
-    const pnl = ltp != null ? (s.entry - ltp) * s.qty : null; // short: profit when the price falls
+    const pnl = ltp != null ? intradayPnl(s, ltp) : null; // short: profit when the price falls · long: when it rises
     return { ...s, ltp, pnl, pct: pnl != null ? (pnl / (s.entry * s.qty)) * 100 : null };
   });
 
   if (!rows.length) return <p className={compact ? 'ms-note' : 'dash-empty p-5'}>No open intraday positions.</p>;
 
-  const close = (r: (typeof rows)[number]) => r.ltp != null && closeShort(r.code, r.qty, r.ltp);
+  const close = (r: (typeof rows)[number]) => r.ltp != null && closeShort(r.code, r.qty, r.ltp, false, undefined, r.oid);
+  const closeLabel = (r: (typeof rows)[number]) => (r.long ? 'Sell to close' : 'Buy to close');
   const note = <p className="ms-note">Close before 3:20 PM; open positions are squared off automatically.</p>;
 
   if (compact) {
@@ -24,11 +25,11 @@ export default function IntradayPositions({ prices, compact = false }: { prices:
         <ul className="tp-hold">
           {rows.map((r) => (
             <li key={r.oid}>
-              <div><b>{r.name}</b><small>{r.qty} sold @ {inr(r.entry)} · #{r.oid}</small></div>
+              <div><b>{r.name}</b><small>{r.qty} {r.long ? 'bought' : 'sold'} @ {inr(r.entry)} · #{r.oid}</small></div>
               <div className="tp-pl">
                 <span>{r.ltp != null ? inr(r.ltp) : '…'}</span>
                 <small className={r.pnl != null ? cls(r.pnl) : ''}>{r.pnl != null ? signed(r.pnl) : '…'}</small>
-                <button type="button" className="btn-ghost tp-close" disabled={r.ltp == null} onClick={() => close(r)}>Buy to close</button>
+                <button type="button" className="btn-ghost tp-close" disabled={r.ltp == null} onClick={() => close(r)}>{closeLabel(r)}</button>
               </div>
             </li>
           ))}
@@ -42,14 +43,14 @@ export default function IntradayPositions({ prices, compact = false }: { prices:
     <div className="dash-scroll">
       <table className="hd-table">
         <thead>
-          <tr><th>Company</th><th>Market price</th><th>Returns (%)</th><th>Margin (Sold at)</th><th /></tr>
+          <tr><th>Company</th><th>Market price</th><th>Returns (%)</th><th>Margin (Entry)</th><th /></tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.oid}>
               <td className="co">
                 <b>{r.name}</b>
-                <small>{r.qty} {r.qty === 1 ? 'share' : 'shares'} • Intraday sell @ {inr(r.entry)} • #{r.oid}</small>
+                <small>{r.qty} {r.qty === 1 ? 'share' : 'shares'} • Intraday {r.long ? 'buy' : 'sell'} @ {inr(r.entry)} • #{r.oid}</small>
               </td>
               <td><b>{r.ltp != null ? inr(r.ltp) : '…'}</b></td>
               <td className={r.pnl != null ? cls(r.pnl) : ''}>
@@ -58,7 +59,7 @@ export default function IntradayPositions({ prices, compact = false }: { prices:
               </td>
               <td><b>{inr(r.entry * r.qty)}</b></td>
               <td className="dash-act">
-                <button type="button" className="buy" disabled={r.ltp == null} onClick={() => close(r)}>Buy to close</button>
+                <button type="button" className={r.long ? 'sell' : 'buy'} disabled={r.ltp == null} onClick={() => close(r)}>{closeLabel(r)}</button>
               </td>
             </tr>
           ))}

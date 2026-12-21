@@ -78,6 +78,8 @@ function StockHistoryInner() {
   };
   const [signalsActive, setSignalsActive] = useState(false);
   const [signalsSlot, setSignalsSlot] = useState<HTMLElement | null>(null); // right-menu Signals panel
+  const [autoActive, setAutoActive] = useState(false);
+  const [autoSlot, setAutoSlot] = useState<HTMLElement | null>(null); // right-menu Auto trade panel
 
   // One request per call: either the first window, or the window just before the oldest one.
   const run = async (q: Loaded, end: number, existing: Candle[]) => {
@@ -217,12 +219,15 @@ function StockHistoryInner() {
         toolbarSlot={slot}
         signalsSlot={signalsSlot}
         onSignalsActive={setSignalsActive}
+        autoSlot={autoSlot}
+        onAutoActive={setAutoActive}
         gainLoss={glOn}
         macd={macdOn}
         latestLevels={lsrOn}
       />
       </div>
       <RightMenu gainLoss={glOn} onGainLoss={onGainLoss} macd={macdOn} onMacd={onMacd} levels={lsrOn} onLevels={onLevels} onSignalsSlot={setSignalsSlot} signalsActive={signalsActive}
+        onAutoSlot={setAutoSlot} autoActive={autoActive}
         stock={loaded?.stock ?? null} price={candles.length ? candles[candles.length - 1].c : null} />
       </div>
 

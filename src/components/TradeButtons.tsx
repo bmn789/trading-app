@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { closedMessage, inr, marketOpen, openShort, placeOrder, usePaper } from '../lib/paperStore';
+import { closedMessage, inr, marketOpen, openLong, openShort, placeOrder, usePaper } from '../lib/paperStore';
 
 type Product = 'DELIVERY' | 'INTRADAY';
 
 /**
  * Buy / Sell buttons for one stock. Orders fill at `price` (the latest live price).
- * Sell can be Delivery (sell shares you hold) or Intraday (sell without holding; must be closed the same day).
+ * Both can be Delivery (buy / sell shares you hold) or Intraday (buy or sell without holding; must be closed the same day).
  */
 export default function TradeButtons({ stock, price }: { stock: { code: string; name: string } | null; price: number | null }) {
   const paper = usePaper();
@@ -22,7 +22,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   const n = parseInt(qty, 10) || 0;
   const cost = price ? n * price : 0;
   const maxBuy = price ? Math.floor(paper.cash / price) : 0;
-  const intraday = side === 'SELL' && product === 'INTRADAY';
+  const intraday = side != null && product === 'INTRADAY';
 
   const open = (s: 'BUY' | 'SELL') => {
     setSide(s);
@@ -34,10 +34,10 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   const submit = async () => {
     if (!side || price == null || busy) return;
     setBusy(true);
-    const r = await (intraday ? openShort(stock, n, price) : placeOrder(side, stock, n, price));
+    const r = await (intraday ? (side === 'BUY' ? openLong(stock, n, price) : openShort(stock, n, price)) : placeOrder(side, stock, n, price));
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    setDone(`${intraday ? 'Intraday sold' : side === 'BUY' ? 'Bought' : 'Sold'} ${n} × ${stock.name} @ ${inr(price)}`);
+    setDone(`${intraday ? (side === 'BUY' ? 'Intraday bought' : 'Intraday sold') : side === 'BUY' ? 'Bought' : 'Sold'} ${n} × ${stock.name} @ ${inr(price)}`);
     setError('');
     setSide(null);
     window.setTimeout(() => setDone(''), 4000);
@@ -58,14 +58,12 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
           <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
             <div className="modal-title">{side === 'BUY' ? 'Buy' : 'Sell'} {stock.name}</div>
             <div className="set-body">
-              {side === 'SELL' && (
-                <div className="tp-seg">
-                  <button type="button" className={product === 'DELIVERY' ? 'on sell' : ''}
-                    onClick={() => { setProduct('DELIVERY'); setError(''); }}>Delivery</button>
-                  <button type="button" className={product === 'INTRADAY' ? 'on sell' : ''}
-                    onClick={() => { setProduct('INTRADAY'); setError(''); }}>Intraday</button>
-                </div>
-              )}
+              <div className="tp-seg">
+                <button type="button" className={product === 'DELIVERY' ? `on ${side === 'BUY' ? 'buy' : 'sell'}` : ''}
+                  onClick={() => { setProduct('DELIVERY'); setError(''); }}>Delivery</button>
+                <button type="button" className={product === 'INTRADAY' ? `on ${side === 'BUY' ? 'buy' : 'sell'}` : ''}
+                  onClick={() => { setProduct('INTRADAY'); setError(''); }}>Intraday</button>
+              </div>
               <div className="set-row"><span>Price</span><b>{inr(price)}</b></div>
               <label className="set-row">Quantity
                 <input type="number" min={1} step={1} value={qty} autoFocus
@@ -80,14 +78,15 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
                 )}
               </div>
               <div className="set-row">
-                <span>{side === 'BUY' ? 'Cost' : intraday ? 'Margin blocked' : 'Proceeds'}</span><b>{inr(cost)}</b>
+                <span>{intraday ? 'Margin blocked' : side === 'BUY' ? 'Cost' : 'Proceeds'}</span><b>{inr(cost)}</b>
               </div>
               <div className="set-row text-muted"><span>Cash available</span><span>{inr(paper.cash)}</span></div>
               <div className="set-row text-muted"><span>You hold</span><span>{held}</span></div>
               {intraday && (
                 <div className="ms-note">
-                  Intraday: you sell first and buy back later. You must close it today. It is squared off
-                  automatically at 3:20 PM; you profit if the price falls.
+                  {side === 'BUY'
+                    ? 'Intraday: you buy first and sell later. You must close it today. It is squared off automatically at 3:20 PM; you profit if the price rises.'
+                    : 'Intraday: you sell first and buy back later. You must close it today. It is squared off automatically at 3:20 PM; you profit if the price falls.'}
                 </div>
               )}
               {error && <div className="msg-err px-2 py-1 text-xs">{error}</div>}
@@ -95,7 +94,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
             <div className="set-foot">
               <button type="button" className="btn-ghost" onClick={() => setSide(null)}>Cancel</button>
               <button type="button" className={side === 'BUY' ? 'buy' : 'sell'} disabled={busy} onClick={submit}>
-                Confirm {side === 'BUY' ? 'Buy' : intraday ? 'Intraday Sell' : 'Sell'}
+                Confirm {intraday ? `Intraday ${side === 'BUY' ? 'Buy' : 'Sell'}` : side === 'BUY' ? 'Buy' : 'Sell'}
               </button>
             </div>
           </div>

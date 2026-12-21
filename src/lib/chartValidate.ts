@@ -24,9 +24,10 @@ export type MaAutoSettings = {
   qty: number; // shares per trade
   product: 'delivery' | 'intraday'; // delivery: buy, then sell what you hold · intraday: sell (short) first, buy back to close
   exitOnly: boolean; // true: you open the position yourself, MA Auto only exits the one you pick (whole quantity)
+  reverse: boolean; // true: trade against the crossover (sell on a buy signal, buy on a sell signal)
 };
 
-export const MA_AUTO_DEFAULTS: MaAutoSettings = { fast: 9, slow: 21, kind: 'ema', mode: 'both', qty: 1, product: 'delivery', exitOnly: false };
+export const MA_AUTO_DEFAULTS: MaAutoSettings = { fast: 9, slow: 21, kind: 'ema', mode: 'both', qty: 1, product: 'delivery', exitOnly: false, reverse: false };
 
 export type SavedChart = {
   stock: Stock | null;
@@ -131,6 +132,7 @@ export function sanitizeChart(raw: unknown): Partial<SavedChart> {
       qty: int(s.qty, d.qty, 1, 100000),
       product: s.product === 'delivery' || s.product === 'intraday' ? s.product : d.product,
       exitOnly: typeof s.exitOnly === 'boolean' ? s.exitOnly : d.exitOnly,
+      reverse: typeof s.reverse === 'boolean' ? s.reverse : d.reverse,
     };
   }
   if (isObj(raw.drawings)) {

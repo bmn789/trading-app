@@ -11,7 +11,7 @@ import { findOpenBreakouts, findPowerCandles } from '../lib/candlePatterns';
 import { calcMacd } from '../lib/macd';
 import { calcMA, latestMaCross, maCrossings } from '../lib/movingAverage';
 import MaAutoPanel, { type ExitItem, type MaStatus } from './MaAutoPanel';
-import { closeShort, DUP_SIGNAL, exitOrder, fetchAccount, inr, isFno, marketOpen, openShort, placeOrder, usePaper, type Result } from '../lib/paperStore';
+import { closeShort, DUP_SIGNAL, exitOrder, fetchAccount, inr, intradayPnl, isFno, marketOpen, openLong, openShort, placeOrder, usePaper, type Result } from '../lib/paperStore';
 import type { MaAutoSettings } from '../lib/chartValidate';
 
 export type Candle = { ts: number; o: number; h: number; l: number; c: number; v: number };
@@ -30,6 +30,8 @@ type Props = {
   gainLoss?: boolean; // extra pane: % change vs the first candle's open, on the same time axis
   onSignalsActive?: (on: boolean) => void; // tells the right menu whether any signal is switched on
   signalsSlot?: HTMLElement | null; // right-menu "Signals" panel the Power Candles controls are rendered into
+  onAutoActive?: (on: boolean) => void; // tells the right menu whether auto trade (MA Auto) is switched on
+  autoSlot?: HTMLElement | null; // right-menu "Auto trade" panel the MA Auto controls are rendered into
   toolbarSlot?: HTMLElement | null; // header element the chart-type / indicator controls are rendered into
   drawKey?: string; // drawings are kept per key (e.g. the scrip code)
 };
@@ -67,7 +69,7 @@ const fmtNum = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits:
 const fmtVol = (n: number) =>
   n >= 1e7 ? `${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)}L` : n.toLocaleString('en-IN');
 
-export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, stock, interval, drawKey, toolbarSlot, signalsSlot, onSignalsActive, gainLoss, macd: macdOn, latestLevels }: Props) {
+export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, stock, interval, drawKey, toolbarSlot, signalsSlot, onSignalsActive, autoSlot, onAutoActive, gainLoss, macd: macdOn, latestLevels }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const gid = useId().replace(/:/g, '');
@@ -110,7 +112,8 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [maOn, setMaOn] = useState(saved.maOn); // draw the two MAs + their crossovers
   const [maTrade, setMaTrade] = useState(false); // place paper orders on crossovers; never restored, always starts off
   const [maStatus, setMaStatus] = useState<MaStatus>(null);
-  useEffect(() => onSignalsActive?.(bcOn || obOn || maOn), [bcOn, obOn, maOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onSignalsActive?.(bcOn || obOn), [bcOn, obOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onAutoActive?.(maOn), [maOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [obVisible, setObVisible] = useState(saved.obVisible);
   const openBreaks = useMemo(
     () => (obOn && obVisible && intraday ? findOpenBreakouts(candles) : []),
@@ -150,7 +153,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       if (h.code === stock.code) out.push({ oid: h.oid, kind: 'delivery', label: `#${h.oid} · Delivery · ${h.qty} @ ${inr(h.avg)}`, qty: h.qty, entry: h.avg });
     }
     for (const s of paper.shorts) {
-      if (s.code === stock.code) out.push({ oid: s.oid, kind: 'intraday', label: `#${s.oid} · Intraday sell · ${s.qty} @ ${inr(s.entry)}`, qty: s.qty, entry: s.entry });
+      if (s.code === stock.code) out.push({ oid: s.oid, kind: 'intraday', long: s.long, label: `#${s.oid} · Intraday ${s.long ? 'buy' : 'sell'} · ${s.qty} @ ${inr(s.entry)}`, qty: s.qty, entry: s.entry });
     }
     return out;
   }, [paper.positions, paper.shorts, stock]);
@@ -173,11 +176,12 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     const cross = latestMaCross(candles, maSet.kind, maSet.fast, maSet.slow);
     if (!cross || cross.ts <= maRun.current.lastTs) return;
     maRun.current.lastTs = cross.ts; // each cross fires once here, and the server refuses a repeat of the same signal id
-    const buy = cross.dir > 0;
+    // Reverse: trade against the crossover, so an up-cross (buy signal) sells and a down-cross (sell signal) buys.
+    const buy = (cross.dir > 0) !== maSet.reverse;
     if (maSet.exitOnly) {
       if (!maExitOid) { setMaStatus({ kind: 'err', text: 'Crossover seen, but no order is picked to exit' }); return; }
     } else if (buy ? maSet.mode === 'sell' : maSet.mode === 'buy') {
-      setMaStatus({ kind: 'info', text: `${buy ? 'Buy' : 'Sell'} cross ignored (${maSet.mode === 'buy' ? 'buy' : 'sell'} only)` });
+      setMaStatus({ kind: 'info', text: `${buy ? 'Buy' : 'Sell'} signal ignored (${maSet.mode === 'buy' ? 'buy' : 'sell'} only)` });
       return;
     }
     const label = `${buy ? 'BUY' : 'SELL'} ${stock.name}`;
@@ -205,23 +209,35 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         let did = '';
         let skip = '';
         if (set.exitOnly) {
-          // Close the whole picked order: a delivery order is sold on a down-cross, an intraday sell is bought back on an up-cross.
+          // Close the whole picked order with the opposite signal: a delivery order or an intraday buy is sold on a
+          // sell signal, an intraday sell is bought back on a buy signal.
           const h = acc.positions.find((p) => p.oid === exitOid);
           const s = acc.shorts.find((x) => x.oid === exitOid);
           if (!h && !s) skip = `order #${exitOid} is already closed`;
-          else if (h && buy) { setMaStatus({ kind: 'info', text: `Up-cross ignored (waiting for a down-cross to exit #${exitOid})` }); return; }
-          else if (s && !buy) { setMaStatus({ kind: 'info', text: `Down-cross ignored (waiting for an up-cross to exit #${exitOid})` }); return; }
+          else if ((h || s?.long) && buy) { setMaStatus({ kind: 'info', text: `Buy signal ignored (waiting for a sell signal to exit #${exitOid})` }); return; }
+          else if (s && !s.long && !buy) { setMaStatus({ kind: 'info', text: `Sell signal ignored (waiting for a buy signal to exit #${exitOid})` }); return; }
           else if (h) { did = `EXIT SELL ${h.qty}`; pnl = (price - h.avg) * h.qty; run = () => exitOrder(h.oid, price, signal, true); }
-          else if (s) { did = `EXIT BUY (close short) ${s.qty}`; pnl = (s.entry - price) * s.qty; run = () => exitOrder(s.oid, price, signal, true); }
+          else if (s) { did = s.long ? `EXIT SELL (close intraday buy) ${s.qty}` : `EXIT BUY (close short) ${s.qty}`; pnl = intradayPnl(s, price); run = () => exitOrder(s.oid, price, signal, true); }
         } else if (set.product === 'delivery') {
           if (buy) { did = `BUY ${qty}`; run = () => placeOrder('BUY', st, qty, price, signal); }
           else if (pos) { const q = Math.min(qty, pos.qty); did = `SELL ${q}`; pnl = (price - pos.avg) * q; run = () => placeOrder('SELL', st, q, price, signal); }
-          else skip = 'nothing held to sell';
-        } else if (buy) {
-          if (sh) { const q = Math.min(qty, sh.qty); did = `BUY (close short) ${q}`; pnl = (sh.entry - price) * q; run = () => closeShort(st.code, q, price, true, signal); }
-          else skip = 'no intraday sell to buy back';
-        } else { did = `SELL (intraday) ${qty}`; run = () => openShort(st, qty, price, signal); }
-        if (!run) { setMaStatus({ kind: 'err', text: `${label}: ${skip}` }); return; }
+          else skip = 'nothing held to sell, so nothing to do (Delivery sells only shares you hold)';
+        } else if (sh) {
+          // Intraday needs no holding. A signal against the open intraday position closes it (net to flat);
+          // a signal in its own direction adds to it.
+          if (!!sh.long === buy) {
+            did = buy ? `BUY (intraday) ${qty}` : `SELL (intraday) ${qty}`;
+            run = () => (buy ? openLong(st, qty, price, signal) : openShort(st, qty, price, signal));
+          } else {
+            const q = Math.min(qty, sh.qty);
+            did = sh.long ? `SELL (close intraday buy) ${q}` : `BUY (close intraday sell) ${q}`;
+            pnl = intradayPnl(sh, price, q);
+            run = () => closeShort(st.code, q, price, true, signal, sh.oid);
+          }
+        } else if (buy) { did = `BUY (intraday) ${qty}`; run = () => openLong(st, qty, price, signal); }
+        else { did = `SELL (intraday) ${qty}`; run = () => openShort(st, qty, price, signal); }
+        // A skipped signal is not a failure (nothing was attempted), so show it as info, not as an error.
+        if (!run) { setMaStatus({ kind: 'info', text: `${label}: ${skip}` }); return; }
         const r = await run();
         if (r.ok) {
           setMaStatus({
@@ -1152,13 +1168,16 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
               </span>
             </div>
           )}
-          <MaAutoPanel settings={maSet} onChange={(p) => setMaSet((s) => ({ ...s, ...p }))}
-            on={maOn} onToggle={() => { if (maOn) setMaTrade(false); setMaOn(!maOn); }}
-            trading={maTrade} onTrading={() => setMaTrade((v) => !v)} status={maStatus}
-            items={exitItems} exitOid={maExitOid} onExitOid={setMaExitOid}
-            price={candles.length ? candles[candles.length - 1].c : null} />
         </>,
         signalsSlot,
+      )}
+      {autoSlot && createPortal(
+        <MaAutoPanel settings={maSet} onChange={(p) => setMaSet((s) => ({ ...s, ...p }))}
+          on={maOn} onToggle={() => { if (maOn) setMaTrade(false); setMaOn(!maOn); }}
+          trading={maTrade} onTrading={() => setMaTrade((v) => !v)} status={maStatus}
+          items={exitItems} exitOid={maExitOid} onExitOid={setMaExitOid}
+          price={candles.length ? candles[candles.length - 1].c : null} />,
+        autoSlot,
       )}
       <PowerCandleSettings open={bcEdit} settings={bcSet} onClose={() => setBcEdit(false)}
         onApply={setBcSet} />

@@ -3,7 +3,7 @@ import { ICONS, MenuItem, MenuSection, Switch } from './MenuItem';
 import TradePanel from './TradePanel';
 import { inr, usePaper } from '../lib/paperStore';
 
-type Tab = 'trade' | 'charts' | 'signals';
+type Tab = 'trade' | 'charts' | 'signals' | 'auto';
 const KEY = 'rightmenu.v1';
 
 const load = (): { open: boolean; tab: Tab } => {
@@ -11,7 +11,7 @@ const load = (): { open: boolean; tab: Tab } => {
   const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && typeof v.open === 'boolean' && (v.tab === 'trade' || v.tab === 'charts' || v.tab === 'signals')) return mobile ? { ...v, open: false } : v;
+    if (v && typeof v.open === 'boolean' && (v.tab === 'trade' || v.tab === 'charts' || v.tab === 'signals' || v.tab === 'auto')) return mobile ? { ...v, open: false } : v;
   } catch { /* ignore */ }
   return { open: !mobile, tab: 'trade' };
 };
@@ -19,7 +19,7 @@ const load = (): { open: boolean; tab: Tab } => {
 /**
  * Collapsible right-hand menu. The rail of vertical tabs is always visible; clicking a tab opens its panel,
  * clicking the active tab (or the arrow) collapses it. "Charts" holds extra panes for the chart (Gain / Loss);
- * "Signals" is an empty slot the chart fills (portal).
+ * "Signals" and "Auto trade" are empty slots the chart fills (portal).
  */
 export default function RightMenu({
   gainLoss,
@@ -30,6 +30,8 @@ export default function RightMenu({
   onLevels,
   onSignalsSlot,
   signalsActive,
+  onAutoSlot,
+  autoActive,
   stock,
   price,
 }: {
@@ -41,6 +43,8 @@ export default function RightMenu({
   onLevels: (on: boolean) => void;
   onSignalsSlot: (el: HTMLElement | null) => void;
   signalsActive: boolean;
+  onAutoSlot: (el: HTMLElement | null) => void;
+  autoActive: boolean;
   stock: { code: string; name: string } | null;
   price: number | null;
 }) {
@@ -50,6 +54,7 @@ export default function RightMenu({
   const dots: Record<Tab, boolean> = {
     charts: gainLoss || macd || levels,
     signals: signalsActive,
+    auto: autoActive,
     trade: paper.positions.length + paper.shorts.length > 0,
   };
   const [{ open, tab }, setState] = useState(load);
@@ -69,6 +74,7 @@ export default function RightMenu({
   const tabs: { id: Tab; label: string; icon: ReactNode }[] = [
     { id: 'charts', label: 'Charts', icon: ICONS.chart },
     { id: 'signals', label: 'Signals', icon: ICONS.signals },
+    { id: 'auto', label: 'Auto trade', icon: ICONS.auto },
     { id: 'trade', label: 'Trade', icon: ICONS.gainLoss },
   ];
 
@@ -103,6 +109,11 @@ export default function RightMenu({
           <div hidden={tab !== 'signals'}>
             <MenuSection title="Signals">
               <div ref={onSignalsSlot} className="rm-signals" />
+            </MenuSection>
+          </div>
+          <div hidden={tab !== 'auto'}>
+            <MenuSection title="Auto trade">
+              <div ref={onAutoSlot} className="rm-signals" />
             </MenuSection>
           </div>
         </div>
