@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { IndStockApi } from './indStockApi';
 
 const api = IndStockApi.proxy();
 const DAY = 86400000;
 const REFRESH_MS = 15000;
+const MAX_STREAMS = 5; // browsers allow ~6 concurrent HTTP/1.1 connections per host; scrips beyond this rely on polling
 const IST = 5.5 * 3600000;
 export const istDay = (ts: number) => Math.floor(((ts < 1e12 ? ts * 1000 : ts) + IST) / DAY);
 
@@ -54,5 +55,33 @@ export function useLastPrices(codes: string[]) {
     return () => { dead = true; window.clearInterval(id); };
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { prices, prevs, dayCloses, error };
+  // Real-time LTP from the provider WebSocket (one SSE stream per scrip via /api/stocks/live). The candle
+  // polling above stays as the baseline/fallback; a live tick overrides it as soon as one arrives.
+  const [live, setLive] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!codes.length) return;
+    const streams = new Map<string, EventSource>();
+    const open = () => {
+      if (document.hidden) return;
+      for (const scrip of codes.slice(0, MAX_STREAMS)) {
+        if (streams.has(scrip)) continue;
+        const es = new EventSource(`/api/stocks/live?scrip-codes=${encodeURIComponent(scrip)}`);
+        es.onmessage = (e) => {
+          try {
+            const ltp = JSON.parse(e.data)?.ltp;
+            if (typeof ltp === 'number' && ltp > 0) setLive((p) => (p[scrip] === ltp ? p : { ...p, [scrip]: ltp }));
+          } catch { /* ignore malformed frame */ }
+        };
+        streams.set(scrip, es); // EventSource reconnects by itself on errors
+      }
+    };
+    const close = () => { streams.forEach((es) => es.close()); streams.clear(); };
+    const onVis = () => (document.hidden ? close() : open());
+    open();
+    document.addEventListener('visibilitychange', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); close(); };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const merged = useMemo(() => ({ ...prices, ...live }), [prices, live]);
+  return { prices: merged, prevs, dayCloses, error };
 }

@@ -11,7 +11,18 @@ export const INTERVALS = [
   '60minute', '120minute', '180minute', '240minute', '1day', '1week', '1month',
 ];
 
-export type Pt = { ts: number; price: number };
+/** Short label for an interval value: 1minute → 1m, 60minute → 1h, 120minute → 2h, 1day → 1D, 1week → 1W, 1month → 1M. */
+export function intervalLabel(iv: string): string {
+  const m = /^(\d+)minute$/.exec(iv);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    return n >= 60 && n % 60 === 0 ? `${n / 60}h` : `${n}m`;
+  }
+  const d = /^(\d+)(day|week|month)$/.exec(iv);
+  return d ? `${d[1]}${{ day: 'D', week: 'W', month: 'M' }[d[2] as 'day' | 'week' | 'month']}` : iv;
+}
+
+export type Pt ={ ts: number; price: number };
 export type Tool = 'h' | 'line2' | 'line3';
 export type Drawing = { id: number; kind: Tool; pts: Pt[]; style: Style };
 

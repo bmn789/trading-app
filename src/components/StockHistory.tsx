@@ -7,6 +7,7 @@ import StockSearch, { loadStocks, type Stock } from './StockSearch';
 import RightMenu from './RightMenu';
 import { INTERVALS, loadChartState, saveChartState } from '../lib/chartStore';
 import { useChartReady } from '../lib/useChartReady';
+import { intervalLabel } from '../lib/chartValidate';
 
 const DAY = 86400000;
 // Max window per request, per the API docs.
@@ -199,7 +200,7 @@ function StockHistoryInner() {
           <kbd>Ctrl K</kbd>
         </button>
         <select value={interval} onChange={(e) => onInterval(e.target.value)} aria-label="Interval">
-          {INTERVALS.map((i) => <option key={i}>{i}</option>)}
+          {INTERVALS.map((i) => <option key={i} value={i}>{intervalLabel(i)}</option>)}
         </select>
         {live && <span className="live-badge" title="Receiving live prices">● LIVE</span>}
         <div ref={setSlot} className="flex items-center gap-2" />
@@ -212,7 +213,7 @@ function StockHistoryInner() {
         loading={loading}
         canLoadOlder={canLoadOlder}
         onNeedOlder={onNeedOlder}
-        title={loaded ? `${loaded.stock.name} · ${loaded.interval}` : undefined}
+        title={loaded ? `${loaded.stock.name} · ${intervalLabel(loaded.interval)}` : undefined}
         drawKey={loaded?.stock.code}
         stock={loaded?.stock ?? null}
         interval={loaded?.interval}
