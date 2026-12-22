@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import type { ChartType } from '../components/ChartTypeSelect';
 import type { Indicator } from '../components/IndicatorModals';
 import type { Stock } from '../components/StockSearch';
@@ -84,75 +85,99 @@ export const defaultChart = (): SavedChart => ({
   lastStyle: { color: PALETTE[0], width: 2 },
 });
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const isStyle = (v: unknown): v is Style => isObj(v) && typeof v.color === 'string' && typeof v.width === 'number';
-const isPt = (v: unknown): v is Pt => isObj(v) && Number.isFinite(v.ts) && Number.isFinite(v.price);
-const isIndicator = (v: unknown): v is Indicator =>
-  isObj(v) && Number.isFinite(v.id) && (v.kind === 'sma' || v.kind === 'ema') && Number.isFinite(v.period) &&
-  isStyle(v.style) && typeof v.visible === 'boolean';
+// ---- validation (zod) ------------------------------------------------------------------------------------
+// Chart state comes back from the database and from the browser, so it is never trusted. Every field is checked on
+// its own: a field that is missing or malformed is simply left out (and the default is used), never an error.
+
+/** Keeps the valid items of an array and drops the rest. */
+const lenientArray = <T extends z.ZodType>(item: T) =>
+  z.array(z.unknown()).transform((list) =>
+    list.flatMap((x) => {
+      const r = item.safeParse(x);
+      return r.success ? [r.data as z.output<T>] : [];
+    }),
+  );
+
+const num = (def: number, lo: number, hi: number, whole = false) =>
+  z.number().transform((v) => Math.min(hi, Math.max(lo, whole ? Math.floor(v) : v))).catch(def);
+
+const styleSchema = z.object({ color: z.string(), width: z.number() });
+const ptSchema = z.object({ ts: z.number(), price: z.number() });
+const indicatorSchema = z.object({
+  id: z.number(), kind: z.enum(['sma', 'ema']), period: z.number(), style: styleSchema, visible: z.boolean(),
+});
 const NEED = { h: 1, line2: 2, line3: 3 } as const;
-const isDrawing = (v: unknown): v is Drawing =>
-  isObj(v) && Number.isFinite(v.id) && typeof v.kind === 'string' && v.kind in NEED && isStyle(v.style) &&
-  Array.isArray(v.pts) && v.pts.length === NEED[v.kind as Tool] && v.pts.every(isPt);
+export const drawingSchema = z
+  .object({ id: z.number(), kind: z.enum(['h', 'line2', 'line3']), pts: z.array(ptSchema), style: styleSchema })
+  .refine((d) => d.pts.length === NEED[d.kind]);
+
+const bcDefaults = POWER_DEFAULTS;
+const HEX = /^#[0-9a-f]{6}$/i;
+const bcSettingsSchema = z.object({
+  bodyMult: num(bcDefaults.bodyMult, 0.5, 20),
+  maxTail: num(bcDefaults.maxTail, 0, 100),
+  avgBars: num(bcDefaults.avgBars, 2, 200, true),
+  showBuy: z.boolean().catch(bcDefaults.showBuy),
+  showSell: z.boolean().catch(bcDefaults.showSell),
+  labels: z.boolean().catch(bcDefaults.labels),
+  buyColor: z.string().regex(HEX).catch(bcDefaults.buyColor),
+  sellColor: z.string().regex(HEX).catch(bcDefaults.sellColor),
+});
+
+const maDefaults = MA_AUTO_DEFAULTS;
+const maAutoSchema = z.object({
+  fast: num(maDefaults.fast, 1, 1000, true),
+  slow: num(maDefaults.slow, 1, 1000, true),
+  kind: z.enum(['sma', 'ema']).catch(maDefaults.kind),
+  mode: z.enum(['both', 'buy', 'sell']).catch(maDefaults.mode),
+  qty: num(maDefaults.qty, 1, 100000, true),
+  product: z.enum(['delivery', 'intraday']).catch(maDefaults.product),
+  exitOnly: z.boolean().catch(maDefaults.exitOnly),
+  reverse: z.boolean().catch(maDefaults.reverse),
+});
+
+const drawingsSchema = z.record(z.string(), z.unknown()).transform((rec) => {
+  const out: Record<string, Drawing[]> = {};
+  const list = lenientArray(drawingSchema);
+  for (const [code, v] of Object.entries(rec)) if (Array.isArray(v)) out[code] = list.parse(v) as Drawing[];
+  return out;
+});
+
+/** One schema per saved field, so a bad field can be dropped without losing the others. */
+export const chartFields = {
+  stock: z.object({ name: z.string(), code: z.string() }).nullable(),
+  interval: z.string().refine((v) => INTERVALS.includes(v)),
+  chartType: z.enum(['line', 'candle']),
+  indicators: lenientArray(indicatorSchema),
+  crossOn: z.boolean(),
+  srOn: z.boolean(),
+  srVisible: z.boolean(),
+  glOn: z.boolean(),
+  macdOn: z.boolean(),
+  lsrOn: z.boolean(),
+  bcOn: z.boolean(),
+  bcVisible: z.boolean(),
+  bcSettings: bcSettingsSchema,
+  obOn: z.boolean(),
+  obVisible: z.boolean(),
+  maOn: z.boolean(),
+  maAuto: maAutoSchema,
+  drawings: drawingsSchema,
+  lastStyle: styleSchema,
+} satisfies { [K in keyof SavedChart]: z.ZodType };
 
 /**
  * Validates untrusted chart state (a full document or a partial patch). Only valid known fields are kept.
  * Fields that are missing or malformed are simply absent from the result.
  */
 export function sanitizeChart(raw: unknown): Partial<SavedChart> {
-  const out: Partial<SavedChart> = {};
-  if (!isObj(raw)) return out;
-  if (raw.stock === null) out.stock = null;
-  else if (isObj(raw.stock) && typeof raw.stock.code === 'string' && typeof raw.stock.name === 'string') {
-    out.stock = { name: raw.stock.name, code: raw.stock.code };
+  const out: Record<string, unknown> = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out as Partial<SavedChart>;
+  const src = raw as Record<string, unknown>;
+  for (const [key, schema] of Object.entries(chartFields)) {
+    if (!(key in src)) continue;
+    const r = schema.safeParse(src[key]);
+    if (r.success) out[key] = r.data;
   }
-  if (typeof raw.interval === 'string' && INTERVALS.includes(raw.interval)) out.interval = raw.interval;
-  if (raw.chartType === 'line' || raw.chartType === 'candle') out.chartType = raw.chartType;
-  if (Array.isArray(raw.indicators)) out.indicators = raw.indicators.filter(isIndicator);
-  for (const k of ['crossOn', 'srOn', 'srVisible', 'glOn', 'macdOn', 'lsrOn', 'bcOn', 'bcVisible', 'obOn', 'obVisible', 'maOn'] as const) {
-    if (typeof raw[k] === 'boolean') out[k] = raw[k];
-  }
-  if (isObj(raw.bcSettings)) {
-    const s = raw.bcSettings;
-    const d = POWER_DEFAULTS;
-    const num = (v: unknown, def: number, lo: number, hi: number) =>
-      typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def;
-    const bool = (v: unknown, def: boolean) => (typeof v === 'boolean' ? v : def);
-    const col = (v: unknown, def: string) => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v : def);
-    out.bcSettings = {
-      bodyMult: num(s.bodyMult, d.bodyMult, 0.5, 20),
-      maxTail: num(s.maxTail, d.maxTail, 0, 100),
-      avgBars: Math.floor(num(s.avgBars, d.avgBars, 2, 200)),
-      showBuy: bool(s.showBuy, d.showBuy),
-      showSell: bool(s.showSell, d.showSell),
-      labels: bool(s.labels, d.labels),
-      buyColor: col(s.buyColor, d.buyColor),
-      sellColor: col(s.sellColor, d.sellColor),
-    };
-  }
-  if (isObj(raw.maAuto)) {
-    const s = raw.maAuto;
-    const d = MA_AUTO_DEFAULTS;
-    const int = (v: unknown, def: number, lo: number, hi: number) =>
-      typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : def;
-    out.maAuto = {
-      fast: int(s.fast, d.fast, 1, 1000),
-      slow: int(s.slow, d.slow, 1, 1000),
-      kind: s.kind === 'sma' || s.kind === 'ema' ? s.kind : d.kind,
-      mode: s.mode === 'both' || s.mode === 'buy' || s.mode === 'sell' ? s.mode : d.mode,
-      qty: int(s.qty, d.qty, 1, 100000),
-      product: s.product === 'delivery' || s.product === 'intraday' ? s.product : d.product,
-      exitOnly: typeof s.exitOnly === 'boolean' ? s.exitOnly : d.exitOnly,
-      reverse: typeof s.reverse === 'boolean' ? s.reverse : d.reverse,
-    };
-  }
-  if (isObj(raw.drawings)) {
-    const drawings: Record<string, Drawing[]> = {};
-    for (const [code, list] of Object.entries(raw.drawings)) {
-      if (Array.isArray(list)) drawings[code] = list.filter(isDrawing);
-    }
-    out.drawings = drawings;
-  }
-  if (isStyle(raw.lastStyle)) out.lastStyle = { color: raw.lastStyle.color, width: raw.lastStyle.width };
-  return out;
+  return out as Partial<SavedChart>;
 }

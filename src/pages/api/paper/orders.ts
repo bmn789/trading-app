@@ -1,5 +1,7 @@
 import type { APIRoute } from 'astro';
 import { json, readJson, requireUser } from '../../../lib/server/auth';
+import { firstMessage } from '../../../lib/schemas/common';
+import { orderSchema } from '../../../lib/schemas/paper';
 import { closeShort, DUP_SIGNAL, exitOrder, openIntraday, placeOrder } from '../../../lib/paperCore';
 import { mutateAccount } from '../../../lib/server/paperService';
 import type { Outcome, Paper } from '../../../lib/paperCore';
@@ -16,34 +18,22 @@ export const prerender = false;
 export const POST: APIRoute = async (ctx) => {
   const u = await requireUser(ctx);
   if (u instanceof Response) return u;
-  const b = await readJson(ctx.request);
-  if (!b) return json({ ok: false, error: 'Invalid request body' }, 400);
+  const parsed = orderSchema.safeParse(await readJson(ctx.request));
+  if (!parsed.success) return json({ ok: false, error: firstMessage(parsed.error, 'Invalid request body') }, 400);
+  const o = parsed.data;
+  const { price, signal = null } = o;
 
-  const { type } = b;
-  const price = Number(b.price);
-  const signal = typeof b.signal === 'string' && b.signal.length > 0 && b.signal.length <= 200 ? b.signal : null;
-  if (!['buy', 'sell', 'short', 'ibuy', 'cover', 'exit'].includes(type as string)) return json({ ok: false, error: 'Invalid order type' }, 400);
-
-  let run: (p: Paper) => Outcome;
-  if (type === 'exit') {
-    const oid = b.oid;
-    if (typeof oid !== 'string' || !/^[A-Z0-9_-]{1,60}$/i.test(oid)) return json({ ok: false, error: 'Invalid order id' }, 400);
-    run = (p) => exitOrder(p, oid, price, b.auto === true);
-  } else {
-    const { code } = b;
-    const name = typeof b.name === 'string' ? b.name.slice(0, 120) : '';
-    const qty = Number(b.qty);
-    if (typeof code !== 'string' || !/^[A-Z0-9_]{1,40}$/i.test(code)) return json({ ok: false, error: 'Invalid stock code' }, 400);
-    if (type !== 'cover' && !name) return json({ ok: false, error: 'Stock name is required' }, 400);
-    const stock = { code, name };
-    const coverOid = typeof b.oid === 'string' && /^[A-Z0-9_-]{1,60}$/i.test(b.oid) ? b.oid : undefined;
-    run = (p) =>
-      type === 'buy' ? placeOrder(p, 'BUY', stock, qty, price)
-      : type === 'sell' ? placeOrder(p, 'SELL', stock, qty, price)
-      : type === 'short' ? openIntraday(p, 'SELL', stock, qty, price)
-      : type === 'ibuy' ? openIntraday(p, 'BUY', stock, qty, price)
-      : closeShort(p, code, qty, price, b.auto === true, Date.now(), coverOid);
-  }
+  const run = (p: Paper): Outcome => {
+    if (o.type === 'exit') return exitOrder(p, o.oid, price, o.auto);
+    if (o.type === 'cover') return closeShort(p, o.code, o.qty, price, o.auto, Date.now(), o.oid);
+    const stock = { code: o.code, name: o.name };
+    switch (o.type) {
+      case 'buy': return placeOrder(p, 'BUY', stock, o.qty, price);
+      case 'sell': return placeOrder(p, 'SELL', stock, o.qty, price);
+      case 'short': return openIntraday(p, 'SELL', stock, o.qty, price);
+      case 'ibuy': return openIntraday(p, 'BUY', stock, o.qty, price);
+    }
+  };
 
   try {
     const r = await mutateAccount(u.id, (p) => {

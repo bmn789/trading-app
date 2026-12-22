@@ -1,13 +1,15 @@
 import type { APIRoute } from 'astro';
-import { createSession, json, normEmail, readJson, verifyPassword } from '../../../lib/server/auth';
+import { createSession, json, readJson, verifyPassword } from '../../../lib/server/auth';
+import { firstMessage } from '../../../lib/schemas/common';
+import { loginSchema } from '../../../lib/schemas/auth';
 import { getDb, type UserDoc } from '../../../lib/server/db';
 
 export const prerender = false;
 
 export const POST: APIRoute = async ({ request, cookies }) => {
-  const b = await readJson(request);
-  const email = normEmail(b?.email);
-  const password = typeof b?.password === 'string' ? b.password : '';
+  const parsed = loginSchema.safeParse(await readJson(request));
+  if (!parsed.success) return json({ message: firstMessage(parsed.error) }, 400);
+  const { email, password } = parsed.data;
   try {
     const db = await getDb();
     const user = await db.collection<UserDoc>('users').findOne({ email });

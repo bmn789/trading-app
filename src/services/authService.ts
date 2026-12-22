@@ -1,3 +1,6 @@
+import { meResponseSchema } from '../lib/schemas/auth';
+import type { ChangePasswordFormInput, LoginInput, SignupInput } from '../lib/schemas/auth';
+import { parseResponse } from '../lib/schemas/common';
 import { fetchService } from './fetchService';
 
 export type AuthUser = { name: string; email: string; phone?: string };
@@ -12,22 +15,22 @@ export const authService = {
   /** The signed-in user, or null when signed out / the request failed. Never redirects. */
   async me(): Promise<AuthUser | null> {
     try {
-      const r = await fetchService.get<{ user?: AuthUser }>('/api/auth/me', { redirectOn401: false });
-      return r.ok ? (r.data.user ?? null) : null;
+      const r = await fetchService.get('/api/auth/me', { redirectOn401: false });
+      return r.ok ? (parseResponse(meResponseSchema, r.data).user ?? null) : null;
     } catch {
       return null;
     }
   },
-  async login(email: string, password: string) {
-    check(await fetchService.post<Msg>('/api/auth/login', { email, password }, { redirectOn401: false }));
+  async login(f: LoginInput) {
+    check(await fetchService.post<Msg>('/api/auth/login', f, { redirectOn401: false }));
   },
-  async signup(f: { name: string; email: string; phone: string; password: string }) {
+  async signup(f: SignupInput) {
     check(await fetchService.post<Msg>('/api/auth/signup', f, { redirectOn401: false }));
   },
   async logout() {
     await fetchService.post('/api/auth/logout', undefined, { redirectOn401: false }).catch(() => {});
   },
-  async changePassword(body: { oldPassword: string; newPassword?: string; newEmail?: string }) {
-    check(await fetchService.post<Msg>('/api/auth/change-password', body));
+  async changePassword(f: Pick<ChangePasswordFormInput, 'oldPassword'> & { newPassword?: string; newEmail?: string }) {
+    check(await fetchService.post<Msg>('/api/auth/change-password', f));
   },
 };

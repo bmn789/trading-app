@@ -1,10 +1,10 @@
 import type { APIRoute } from 'astro';
-import { destroySession, hashPassword, json, normEmail, readJson, requireUser, verifyPassword } from '../../../lib/server/auth';
+import { destroySession, hashPassword, json, readJson, requireUser, verifyPassword } from '../../../lib/server/auth';
+import { firstMessage } from '../../../lib/schemas/common';
+import { changePasswordSchema } from '../../../lib/schemas/auth';
 import { getDb, type SessionDoc, type UserDoc } from '../../../lib/server/db';
 
 export const prerender = false;
-
-const MIN_PASSWORD = 4;
 
 /**
  * Changes the signed-in user's password and/or email; requires the current (old) password.
@@ -14,14 +14,9 @@ export const POST: APIRoute = async (ctx) => {
   const u = await requireUser(ctx);
   if (u instanceof Response) return u;
 
-  const b = (await readJson(ctx.request)) ?? {};
-  const oldPassword = typeof b.oldPassword === 'string' ? b.oldPassword : '';
-  const newPassword = typeof b.newPassword === 'string' ? b.newPassword : '';
-  const newEmail = normEmail(b.newEmail);
-
-  if (!newPassword && !newEmail) return json({ message: 'Enter a new email or a new password' }, 400);
-  if (newPassword && newPassword.length < MIN_PASSWORD) return json({ message: `New password must be at least ${MIN_PASSWORD} characters` }, 400);
-  if (newEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail)) return json({ message: 'Enter a valid email address' }, 400);
+  const parsed = changePasswordSchema.safeParse((await readJson(ctx.request)) ?? {});
+  if (!parsed.success) return json({ message: firstMessage(parsed.error) }, 400);
+  const { oldPassword, newPassword, newEmail } = parsed.data;
 
   try {
     const db = await getDb();

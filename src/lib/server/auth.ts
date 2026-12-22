@@ -28,22 +28,6 @@ export async function verifyPassword(password: string, stored: string): Promise<
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-// ---- input validation ------------------------------------------------------------------------------------
-
-export const normEmail = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '');
-
-/** Returns an error message, or null if the signup fields are valid. */
-export function validateSignup(b: Record<string, unknown>): string | null {
-  const name = typeof b.name === 'string' ? b.name.trim() : '';
-  const phone = typeof b.phone === 'string' ? b.phone.replace(/[\s()-]/g, '') : '';
-  const password = typeof b.password === 'string' ? b.password : '';
-  if (name.length < 2 || name.length > 80) return 'Enter your name (2–80 characters)';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normEmail(b.email)) || normEmail(b.email).length > 254) return 'Enter a valid email address';
-  if (!/^\+?\d{10,15}$/.test(phone)) return 'Enter a valid phone number (10–15 digits)';
-  if (password.length < 4 || password.length > 128) return 'Password must be 4–128 characters';
-  return null;
-}
-
 // ---- sessions --------------------------------------------------------------------------------------------
 
 const hashToken = (t: string) => createHash('sha256').update(t).digest('hex');

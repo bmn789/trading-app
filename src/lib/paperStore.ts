@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { freshAccount, type Paper, type Result } from './paperCore';
+import type { OrderInput } from './schemas/paper';
 import { paperService } from '../services/paperService';
 
 /**
@@ -43,7 +44,7 @@ const subscribe = (cb: () => void) => {
 
 export const usePaper = (): Paper => useSyncExternalStore(subscribe, get, () => SERVER);
 
-async function order(payload: Record<string, unknown>): Promise<Result> {
+async function order(payload: OrderInput): Promise<Result> {
   try {
     const { data } = await paperService.placeOrder(payload);
     if (data.account) set(data.account);

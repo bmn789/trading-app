@@ -20,7 +20,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     setError('');
     try {
       if (signup) await authService.signup(f);
-      else await authService.login(f.email, f.password);
+      else await authService.login({ email: f.email, password: f.password });
       location.href = '/';
     } catch (err) {
       setError((err as Error).message);
