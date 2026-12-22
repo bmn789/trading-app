@@ -6,7 +6,7 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "astro dev",
+    "dev": "node --use-system-ca node_modules/astro/bin/astro.mjs dev",
     "build": "astro build",
     "preview": "astro preview",
     "scrip:csv": "node --use-system-ca --env-file=.env scripts/build-scrip-codes.mjs",
@@ -19,7 +19,6 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.12",
-    "axios": "^1.21.1",
     "dayjs": "^1.11.23",
     "lightweight-charts": "^5.4.0",
     "mongodb": "^7.10.0",

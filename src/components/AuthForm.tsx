@@ -1,4 +1,5 @@
 import { useEffect, useState, type SubmitEvent } from 'react';
+import { authService } from '../services/authService';
 
 /** Login / signup form. On success it goes to the dashboard; signed-in visitors are sent there straight away. */
 export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
@@ -9,7 +10,7 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => { if (r.ok) location.href = '/'; }).catch(() => {});
+    authService.me().then((u) => { if (u) location.href = '/'; });
   }, []);
 
   const submit = async (e: SubmitEvent<HTMLFormElement>) => {
@@ -18,14 +19,8 @@ export default function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
     setBusy(true);
     setError('');
     try {
-      const res = await fetch(`/api/auth/${mode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify(signup ? f : { email: f.email, password: f.password }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(body.message ?? 'Something went wrong');
+      if (signup) await authService.signup(f);
+      else await authService.login(f.email, f.password);
       location.href = '/';
     } catch (err) {
       setError((err as Error).message);

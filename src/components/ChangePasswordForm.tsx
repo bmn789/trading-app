@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { authService } from '../services/authService';
 
 const MIN = 4;
 
@@ -13,10 +14,7 @@ export default function ChangePasswordForm() {
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((b) => b?.user && setCurrentEmail(b.user.email))
-      .catch(() => {});
+    authService.me().then((u) => { if (u) setCurrentEmail(u.email); });
   }, []);
 
   const newEmail = f.newEmail.trim();
@@ -40,18 +38,11 @@ export default function ChangePasswordForm() {
     setBusy(true);
     setError('');
     try {
-      const res = await fetch('/api/auth/change-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          oldPassword: f.oldPassword,
-          newPassword: changingPassword ? f.newPassword : undefined,
-          newEmail: changingEmail ? newEmail : undefined,
-        }),
+      await authService.changePassword({
+        oldPassword: f.oldPassword,
+        newPassword: changingPassword ? f.newPassword : undefined,
+        newEmail: changingEmail ? newEmail : undefined,
       });
-      const body = (await res.json().catch(() => ({}))) as { message?: string };
-      if (!res.ok) throw new Error(body.message ?? 'Something went wrong');
       dlg.current?.close();
       setDone(true);
       setTimeout(() => { location.href = '/login'; }, 1500);

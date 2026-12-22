@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { IndStockApi, type Candle } from '../lib/indStockApi';
+import type { Candle } from '../lib/indStockApi';
+import { stockService } from '../services/stockService';
 import { applyTick, type Tick } from '../lib/liveCandle';
 import { useLiveTicks } from '../lib/useLiveTicks';
 import StockChart from './StockChart';
@@ -17,7 +18,6 @@ const windowDays = (iv: string) => {
 };
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-const api = IndStockApi.proxy(); // token (INDTOKEN) lives on the server
 
 // ?scrip=NSE_2885 (also ?code=): a scrip code such as NSE_2885, BSE_500325 or NFO_51011. Anything else is ignored.
 function scripFromUrl(): string | null {
@@ -90,7 +90,7 @@ function StockHistoryInner() {
     setLoading(true);
     setMessage(null);
     try {
-      const batch = await api.getCandles({ scrip: q.stock.code, interval: q.interval, start, end });
+      const batch = await stockService.getCandles({ scrip: q.stock.code, interval: q.interval, start, end });
       const byTs = new Map<number, Candle>();
       for (const c of [...batch, ...existing]) byTs.set(c.ts, c); // de-duplicate by timestamp
       const merged = [...byTs.values()].sort((a, b) => a.ts - b.ts);

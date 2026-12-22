@@ -1,4 +1,5 @@
 import { defaultChart, type SavedChart } from './chartValidate';
+import { chartService } from '../services/chartService';
 
 export { INTERVALS } from './chartValidate';
 export type { Drawing, Pt, SavedChart, Tool } from './chartValidate';
@@ -14,18 +15,12 @@ let pending: Partial<SavedChart> = {};
 let timer: ReturnType<typeof setTimeout> | undefined;
 const SAVE_DELAY = 500;
 
-const request = (body: string, keepalive = false) =>
-  fetch('/api/charts/state', {
-    method: 'PUT', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body, keepalive,
-  });
-
 /** Loads the state from the server (once). Falls back to defaults if the request fails. */
 export function initChartState(): Promise<SavedChart> {
-  return (init ??= fetch('/api/charts/state', { credentials: 'same-origin' })
-    .then(async (res) => {
-      if (res.status === 401) { location.href = '/login'; return defaultChart(); }
-      const body = (await res.json()) as { state?: SavedChart };
-      return (state = body.state ? { ...defaultChart(), ...body.state } : defaultChart());
+  return (init ??= chartService.getState()
+    .then(({ status, state: saved }) => {
+      if (status === 401) return defaultChart(); // chartService has already sent the user to /login
+      return (state = saved ? { ...defaultChart(), ...saved } : defaultChart());
     })
     .catch(() => (state = defaultChart())));
 }
@@ -38,7 +33,7 @@ function flush(keepalive = false) {
   const patch = pending;
   if (!Object.keys(patch).length) return;
   pending = {};
-  request(JSON.stringify(patch), keepalive).catch(() => { pending = { ...patch, ...pending }; });
+  chartService.saveState(patch, keepalive).catch(() => { pending = { ...patch, ...pending }; });
 }
 
 /** Merges `patch` into the saved state. */

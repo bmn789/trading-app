@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IndStockApi, type Candle } from '../lib/indStockApi';
+import type { Candle } from '../lib/indStockApi';
+import { stockService } from '../services/stockService';
 import { initChartState } from '../lib/chartStore';
 import type { Stock } from './StockSearch';
 
 const DAY = 86400000;
 const WINDOW = 365; // days per request (API max for daily candles)
-const api = IndStockApi.proxy();
 
 const ms = (ts: number) => (ts < 1e12 ? ts * 1000 : ts);
 const fmtDate = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
@@ -119,7 +119,7 @@ export default function HistoricalData() {
     setError(null);
     const start = end - WINDOW * DAY;
     try {
-      const batch = await api.getCandles({ scrip: s.code, interval: '1day', start, end });
+      const batch = await stockService.getCandles({ scrip: s.code, interval: '1day', start, end });
       const byTs = new Map<number, Candle>();
       for (const c of [...batch, ...existing]) byTs.set(c.ts, c);
       const merged = [...byTs.values()].sort((a, b) => a.ts - b.ts);

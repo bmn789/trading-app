@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { freshAccount, type Paper, type Result } from './paperCore';
+import { paperService } from '../services/paperService';
 
 /**
  * Paper trading (fake money). The account lives in MongoDB and every change goes through the /api/paper/* routes,
@@ -19,19 +20,6 @@ const set = (next: Paper) => {
   listeners.forEach((l) => l());
 };
 
-async function api<T>(url: string, init?: RequestInit): Promise<{ status: number; body: T }> {
-  const res = await fetch(url, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
-    credentials: 'same-origin',
-  });
-  const body = (await res.json().catch(() => ({}))) as T;
-  if (res.status === 401 && !location.pathname.startsWith('/login') && !location.pathname.startsWith('/signup')) {
-    location.href = '/login';
-  }
-  return { status: res.status, body };
-}
-
 /** Always re-reads the account from the database and returns it (use before an automatic order decides what to do). */
 export async function fetchAccount(): Promise<Paper> {
   await loadAccount(true);
@@ -41,8 +29,8 @@ export async function fetchAccount(): Promise<Paper> {
 /** Loads the account from the server (once; pass `force` to reload). */
 export function loadAccount(force = false): Promise<void> {
   if (cache && !force) return Promise.resolve();
-  return (loading ??= api<{ account?: Paper }>('/api/paper/account')
-    .then(({ body }) => { if (body.account) set(body.account); })
+  return (loading ??= paperService.getAccount()
+    .then(({ data }) => { if (data.account) set(data.account); })
     .catch(() => { /* keep showing the default until the next attempt */ })
     .finally(() => { loading = null; }));
 }
@@ -55,13 +43,11 @@ const subscribe = (cb: () => void) => {
 
 export const usePaper = (): Paper => useSyncExternalStore(subscribe, get, () => SERVER);
 
-type OrderResponse = { ok?: boolean; error?: string; account?: Paper };
-
 async function order(payload: Record<string, unknown>): Promise<Result> {
   try {
-    const { body } = await api<OrderResponse>('/api/paper/orders', { method: 'POST', body: JSON.stringify(payload) });
-    if (body.account) set(body.account);
-    return body.ok ? { ok: true, oid: body.account?.trades[0]?.oid } : { ok: false, error: body.error ?? 'Order failed' };
+    const { data } = await paperService.placeOrder(payload);
+    if (data.account) set(data.account);
+    return data.ok ? { ok: true, oid: data.account?.trades[0]?.oid } : { ok: false, error: data.error ?? 'Order failed' };
   } catch {
     return { ok: false, error: 'Network error. Please try again.' };
   }
@@ -96,16 +82,14 @@ export async function squareOffDue(prices: Record<string, number>, dayCloses: Re
   if (squaring) return;
   squaring = true;
   try {
-    const { body } = await api<{ account?: Paper; changed?: boolean }>('/api/paper/squareoff', {
-      method: 'POST', body: JSON.stringify({ prices, dayCloses }),
-    });
-    if (body.changed && body.account) set(body.account);
+    const { data } = await paperService.squareOff({ prices, dayCloses });
+    if (data.changed && data.account) set(data.account);
   } catch { /* retried on the next price refresh */ } finally {
     squaring = false;
   }
 }
 
 export async function resetAccount() {
-  const { body } = await api<{ account?: Paper }>('/api/paper/account', { method: 'DELETE' });
-  if (body.account) set(body.account);
+  const { data } = await paperService.resetAccount();
+  if (data.account) set(data.account);
 }

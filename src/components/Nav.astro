@@ -22,18 +22,17 @@ const path = Astro.url.pathname.replace(/\/$/, '') || '/';
 </nav>
 
 <script>
+	import { authService } from '../services/authService';
+
 	const box = document.getElementById('nav-user');
 	const nameEl = document.getElementById('nav-user-name');
-	fetch('/api/auth/me', { credentials: 'same-origin' })
-		.then((r) => (r.ok ? r.json() : null))
-		.then((b) => {
-			if (!b?.user || !box || !nameEl) return;
-			nameEl.textContent = b.user.name;
-			box.hidden = false;
-		})
-		.catch(() => {});
+	authService.me().then((user) => {
+		if (!user || !box || !nameEl) return;
+		nameEl.textContent = user.name;
+		box.hidden = false;
+	});
 	document.getElementById('nav-logout')?.addEventListener('click', async () => {
-		await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+		await authService.logout();
 		location.href = '/login';
 	});
 </script>

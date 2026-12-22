@@ -1,16 +1,10 @@
 import type { APIRoute } from 'astro';
-import https from 'node:https';
 import { IndStockApi } from '../../../lib/indStockApi';
 import { getSecret } from 'astro:env/server';
 
 // Same-origin proxy for INDstocks historical data (the API blocks direct browser calls via CORS).
 // The access token comes from the INDTOKEN env var and never reaches the browser.
 const INTERVAL = /^(1|2|3|4|5|10|15|30|60|120|180|240)minute$|^1(day|week|month)$/;
-
-// SELF_SIGNED_CERT_IN_CHAIN fix: a corporate proxy re-signs TLS traffic with its own CA, which Node
-// doesn't trust. In dev only, skip verification for this client (scoped, not process-wide).
-// In production keep verification on; for a proper fix set NODE_EXTRA_CA_CERTS to the corporate CA file.
-const httpsAgent = import.meta.env.DEV ? new https.Agent({ rejectUnauthorized: false }) : undefined;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -28,7 +22,7 @@ export const GET: APIRoute = async ({ url }) => {
   if (!/^\d+$/.test(start) || !/^\d+$/.test(end)) return json({ message: 'Invalid start_time/end_time' }, 400);
 
   try {
-    const api = IndStockApi.init(token, { httpsAgent });
+    const api = IndStockApi.init(token);
     const res = await api.historical({ scrip, interval, start: Number(start), end: Number(end) });
     return json(res.data, res.status);
   } catch (e) {

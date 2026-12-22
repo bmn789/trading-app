@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IndStockApi } from './indStockApi';
+import { stockService } from '../services/stockService';
 
-const api = IndStockApi.proxy();
 const DAY = 86400000;
 const REFRESH_MS = 15000;
 const MAX_STREAMS = 5; // browsers allow ~6 concurrent HTTP/1.1 connections per host; scrips beyond this rely on polling
@@ -30,7 +29,7 @@ export function useLastPrices(codes: string[]) {
       let failed = '';
       await Promise.all(codes.map(async (scrip) => {
         try {
-          const cs = await api.getCandles({ scrip, interval: '1minute', start: now - 5 * DAY, end: now + DAY });
+          const cs = await stockService.getCandles({ scrip, interval: '1minute', start: now - 5 * DAY, end: now + DAY });
           if (cs.length) {
             const last = cs[cs.length - 1];
             out[scrip] = last.c;
