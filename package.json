@@ -15,15 +15,21 @@
   "dependencies": {
     "@astrojs/react": "^7.1.9",
     "@astrojs/vercel": "^11.0.22",
+    "@hookform/resolvers": "^7.0.25",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "astro": "^7.4.12",
     "axios": "^1.21.1",
+    "dayjs": "^1.11.23",
+    "lightweight-charts": "^5.4.0",
     "mongodb": "^7.10.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-hook-form": "^7.94.0",
     "tailwindcss": "^3.4.19",
-    "ws": "^8.23.0"
+    "ws": "^8.23.0",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.1"
   },
   "overrides": {
     "tar": "8.1.5"
