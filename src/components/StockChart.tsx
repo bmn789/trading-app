@@ -24,11 +24,14 @@ import {
 } from 'lightweight-charts';
 import { fmtCandleTime, fmtClock, ist } from '../lib/time';
 import { readColors, watchColorScheme, withAlpha, type ChartColors } from '../lib/chartTheme';
-import { PALETTE } from './StyleControls';
+import StyleControls, { PALETTE, type Style } from './StyleControls';
+import Movable from './Movable';
+import DrawingToolbar from './DrawingToolbar';
+import { DrawingPrimitive } from '../lib/drawingPrimitive';
 import ChartTypeSelect from './ChartTypeSelect';
 import { ICONS, MenuItem, Switch } from './MenuItem';
 import { IndicatorSearch, IndicatorSettings, PowerCandleSettings, type CatalogItem, type Indicator } from './IndicatorModals';
-import { loadChartState, saveChartState } from '../lib/chartStore';
+import { loadChartState, saveChartState, type Drawing, type Pt, type Tool } from '../lib/chartStore';
 import { findLatestLevels, findLevels } from '../lib/supportResistance';
 import { findOpenBreakouts, findPowerCandles } from '../lib/candlePatterns';
 import { calcMacd } from '../lib/macd';
@@ -74,6 +77,28 @@ const sgn = (v: number) => (v > 0 ? '+' : '');
 const fmtM = (v: number) => `${sgn(v)}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)}`;
 const lineWidth = (w: number): LineWidth => Math.min(4, Math.max(1, Math.round(w))) as LineWidth;
 const toTime = (ts: number) => ts as UTCTimestamp;
+const NEED: Record<Tool, number> = { h: 1, line2: 2, line3: 3 }; // points each drawing tool needs
+
+// Drawings are stored as (timestamp, price). These map between timestamps and fractional candle slots (indexes),
+// extrapolating past both ends of the data so points can be placed in the empty space too.
+const stepOf = (c: Candle[]) => (c.length > 1 ? Math.max(1, c[c.length - 1].ts - c[c.length - 2].ts) : 60);
+function slotOfTs(c: Candle[], ts: number): number {
+  const n = c.length;
+  if (!n) return 0;
+  if (ts <= c[0].ts) return (ts - c[0].ts) / stepOf(c);
+  if (ts >= c[n - 1].ts) return n - 1 + (ts - c[n - 1].ts) / stepOf(c);
+  let a = 0, b = n - 1;
+  while (b - a > 1) { const m = (a + b) >> 1; if (c[m].ts <= ts) a = m; else b = m; }
+  return a + (ts - c[a].ts) / (c[b].ts - c[a].ts);
+}
+function tsOfSlot(c: Candle[], sl: number): number {
+  const n = c.length;
+  if (!n) return 0;
+  if (sl <= 0) return c[0].ts + sl * stepOf(c);
+  if (sl >= n - 1) return c[n - 1].ts + (sl - (n - 1)) * stepOf(c);
+  const a = Math.floor(sl);
+  return c[a].ts + (sl - a) * (c[a + 1].ts - c[a].ts);
+}
 const volPoint = (c: Candle, th: ChartColors) => ({ time: toTime(c.ts), value: c.v, color: withAlpha(c.c >= c.o ? th.up : th.down, 0.5) });
 
 /** Everything created on the chart, so effects can add / remove their own series. */
@@ -85,7 +110,7 @@ type Lw = {
   markers: ISeriesMarkersPluginApi<Time>[];
 };
 
-export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, stock, interval, toolbarSlot, signalsSlot, onSignalsActive, autoSlot, onAutoActive, gainLoss, macd: macdOn, latestLevels }: Props) {
+export default function StockChart({ candles, intraday, loading, canLoadOlder, onNeedOlder, title, stock, interval, drawKey, toolbarSlot, signalsSlot, onSignalsActive, autoSlot, onAutoActive, gainLoss, macd: macdOn, latestLevels }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const lw = useRef<Lw | null>(null);
   const [theme, setTheme] = useState<ChartColors | null>(null); // null until the chart exists
@@ -125,14 +150,26 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [indSearch, setIndSearch] = useState(false); // "add indicator" search modal
   const [editId, setEditId] = useState<number | null>(null); // indicator being customised
   const indId = useRef(1 + Math.max(0, ...saved.indicators.map((i) => i.id)));
-  // Remember the chart setup. (Drawings are stored too, but only the drawing tools write them.)
+  // Drawing tools. Drawings are kept per stock (`drawKey`), saved with the rest of the chart setup.
+  const key = drawKey ?? '';
+  const [tool, setTool] = useState<Tool | null>(null);
+  const [pending, setPending] = useState<Pt[]>([]); // points placed so far for the shape being drawn
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const [store, setStore] = useState<Record<string, Drawing[]>>(saved.drawings);
+  const [sel, setSel] = useState<number | null>(null);
+  const [lastStyle, setLastStyle] = useState<Style>(saved.lastStyle); // colour + thickness for new drawings
+  const [hideDraw, setHideDraw] = useState(false);
+  const drawings = store[key] ?? [];
+  const selected = drawings.find((d) => d.id === sel) ?? null;
+  const nextId = useRef(1 + Math.max(0, ...Object.values(saved.drawings).flat().map((d) => d.id)));
+  // Remember the chart setup. Drawings change on every pointer-move while being dragged, so write after a short pause.
   useEffect(() => {
     const t = setTimeout(
-      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, maOn, maAuto: maSet }),
+      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, maOn, maAuto: maSet, drawings: store, lastStyle }),
       300,
     );
     return () => clearTimeout(t);
-  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, maOn, maSet]);
+  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, maOn, maSet, store, lastStyle]);
 
   // ── MA Auto: paper-trade when the fast MA crosses the slow one (on the last closed candle) ──
   // Every position is an order with an order id (oid). Buying more adds to the same order; Exit only closes the
@@ -268,8 +305,8 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const n = candles.length;
   const datasetKey = `${stock?.code ?? ''}|${interval ?? ''}`;
   // Latest values for the chart's own event handlers, which are created once.
-  const live = useRef({ n, onNeedOlder, canLoadOlder, loading, intraday });
-  live.current = { n, onNeedOlder, canLoadOlder, loading, intraday };
+  const live = useRef({ n, onNeedOlder, canLoadOlder, loading, intraday, candles });
+  live.current = { n, onNeedOlder, canLoadOlder, loading, intraday, candles };
   const colors = useRef<ChartColors | null>(null);
   if (!colors.current) colors.current = readColors();
   const interacted = useRef(false); // the user (not a data load) moved the chart: only then fetch older candles
@@ -617,6 +654,212 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   }, [bigCandles, openBreaks, maLines, crosses, bcSet, maSet.kind, maSet.fast, maSet.slow, candles, intraday, theme]);
 
 
+  // ── drawing tools ──
+  // Drawings are chart primitives (see drawingPrimitive.ts). This block keeps one primitive per drawing in sync with
+  // React state, and turns pointer events on the plot into "place a point" / "select" / "drag a point or the line".
+  const prims = useRef(new Map<number, DrawingPrimitive>());
+  const preview = useRef<DrawingPrimitive | null>(null);
+  const hostSeries = useRef<ISeriesApi<SeriesType> | null>(null); // the series the primitives are attached to
+  // Latest state for the pointer handlers below (they are bound once).
+  const dr = useRef({ tool, pending, drawings, sel, lastStyle, key });
+  dr.current = { tool, pending, drawings, sel, lastStyle, key };
+  live.current.candles = candles;
+
+  const setDrawings = (fn: (d: Drawing[]) => Drawing[]) => {
+    const k = dr.current.key;
+    setStore((s) => ({ ...s, [k]: fn(s[k] ?? []) }));
+  };
+  const cancelTool = () => { setTool(null); setPending([]); setCursor(null); };
+  const chooseTool = (t: Tool | null) => { setTool(t); setPending([]); setCursor(null); setSel(null); };
+
+  useEffect(() => {
+    const s = lw.current;
+    if (!s || !theme) return;
+    const target: ISeriesApi<SeriesType> = type === 'candle' ? s.candle : s.area;
+    const all = () => [...prims.current.values(), ...(preview.current ? [preview.current] : [])];
+    if (hostSeries.current !== target) {
+      for (const p of all()) { hostSeries.current?.detachPrimitive(p); target.attachPrimitive(p); }
+      hostSeries.current = target;
+    }
+    const base = { surface: theme.surface, formatPrice: fmtNum, cursor: null, preview: false };
+    const ids = new Set(drawings.map((d) => d.id));
+    for (const [id, p] of prims.current) if (!ids.has(id)) { target.detachPrimitive(p); prims.current.delete(id); }
+    for (const d of drawings) {
+      let p = prims.current.get(d.id);
+      if (!p) {
+        p = new DrawingPrimitive(d, (ts) => slotOfTs(live.current.candles, ts), { ...base, selected: false, hidden: false });
+        target.attachPrimitive(p);
+        prims.current.set(d.id, p);
+      }
+      p.set(d, { ...base, selected: d.id === sel, hidden: hideDraw });
+    }
+    // The shape being drawn: its placed points plus the pointer.
+    if (tool && pending.length) {
+      const shape: Drawing = { id: -1, kind: tool, pts: pending, style: lastStyle };
+      if (!preview.current) {
+        preview.current = new DrawingPrimitive(shape, (ts) => slotOfTs(live.current.candles, ts), { ...base, selected: false, hidden: false });
+        target.attachPrimitive(preview.current);
+      }
+      preview.current.set(shape, { ...base, preview: true, cursor, hidden: hideDraw });
+    } else if (preview.current) {
+      target.detachPrimitive(preview.current);
+      preview.current = null;
+    }
+  }, [drawings, sel, hideDraw, type, theme, tool, pending, cursor, lastStyle]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pointer interaction on the plot (price pane).
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const rel = (e: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+    const inPlot = (p: { x: number; y: number }) => {
+      const s = lw.current;
+      if (!s) return false;
+      const size = s.chart.paneSize(0);
+      return p.x >= 0 && p.y >= 0 && p.x <= size.width && p.y <= size.height;
+    };
+    const slotAt = (x: number) => lw.current?.chart.timeScale().coordinateToLogical(x) ?? null;
+    const priceAt = (y: number) => (hostSeries.current ? hostSeries.current.coordinateToPrice(y) : null);
+    const ptAt = (p: { x: number; y: number }): Pt | null => {
+      const slot = slotAt(p.x);
+      const price = priceAt(p.y);
+      return slot == null || price == null ? null : { ts: tsOfSlot(live.current.candles, slot), price };
+    };
+    // A handle of the selected drawing wins over any line body.
+    const hitAt = (p: { x: number; y: number }): { id: number; idx: number | null } | null => {
+      const cur = dr.current.sel != null ? prims.current.get(dr.current.sel) : undefined;
+      const idx = cur?.handleAt(p.x, p.y);
+      if (cur && idx != null) return { id: cur.drawing.id, idx };
+      for (const prim of prims.current.values()) if (!dr.current.tool && !prim.paint.hidden && prim.onLine(p.x, p.y)) return { id: prim.drawing.id, idx: null };
+      return null;
+    };
+
+    let down: { x: number; y: number; moved: boolean } | null = null;
+    let edit: { id: number; idx: number | null; slot: number; price: number; orig: Pt[] } | null = null;
+    let block = false; // swallow the mouse / touch events that follow a pointerdown we handled, so the chart does not pan
+
+    const onDown = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary || !live.current.n) return;
+      const p = rel(e);
+      if (!inPlot(p)) return;
+      down = { x: e.clientX, y: e.clientY, moved: false };
+      if (dr.current.tool) return; // a click places a point (on release); dragging still pans the chart
+      const hit = hitAt(p);
+      if (!hit) return;
+      const drawing = dr.current.drawings.find((d) => d.id === hit.id);
+      const pt = ptAt(p);
+      const slot = slotAt(p.x);
+      if (!drawing || !pt || slot == null) return;
+      block = true;
+      e.stopPropagation();
+      e.preventDefault();
+      setSel(hit.id);
+      edit = { id: hit.id, idx: hit.idx, slot, price: pt.price, orig: drawing.pts.map((q) => ({ ...q })) };
+    };
+    const onMove = (e: PointerEvent) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 3) down.moved = true;
+      const p = rel(e);
+      const ed = edit;
+      if (ed) {
+        const pt = ptAt(p);
+        const slot = slotAt(p.x);
+        if (!pt || slot == null) return;
+        const c = live.current.candles;
+        setDrawings((ds) =>
+          ds.map((d) => {
+            if (d.id !== ed.id) return d;
+            if (ed.idx != null) return { ...d, pts: d.pts.map((q, i) => (i === ed.idx ? pt : q)) };
+            const dSlot = slot - ed.slot;
+            const dPrice = pt.price - ed.price;
+            return { ...d, pts: ed.orig.map((q) => ({ ts: tsOfSlot(c, slotOfTs(c, q.ts) + dSlot), price: q.price + dPrice })) };
+          }),
+        );
+        return;
+      }
+      if (dr.current.tool && dr.current.pending.length) setCursor(inPlot(p) ? p : null);
+    };
+    const onUp = (e: PointerEvent) => {
+      const wasEdit = edit;
+      const d0 = down;
+      edit = null;
+      down = null;
+      block = false;
+      if (wasEdit || !d0 || d0.moved) return; // it was a drag, not a click
+      const p = rel(e);
+      if (!inPlot(p)) return;
+      const d = dr.current;
+      if (d.tool) {
+        const pt = ptAt(p);
+        if (!pt) return;
+        const pts = [...d.pending, pt];
+        if (pts.length >= NEED[d.tool]) {
+          const id = nextId.current++;
+          const kind = d.tool;
+          setDrawings((ds) => [...ds, { id, kind, pts, style: { ...d.lastStyle } }]);
+          setSel(id);
+          cancelTool();
+        } else {
+          setPending(pts);
+          setCursor(p);
+        }
+      } else {
+        setSel(null); // clicked empty space → deselect
+      }
+    };
+    const stop = (e: Event) => { if (block) e.stopPropagation(); };
+    el.addEventListener('pointerdown', onDown, true);
+    el.addEventListener('mousedown', stop, true);
+    el.addEventListener('touchstart', stop, { capture: true, passive: true });
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      el.removeEventListener('pointerdown', onDown, true);
+      el.removeEventListener('mousedown', stop, true);
+      el.removeEventListener('touchstart', stop, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Del removes the selected drawing, Esc cancels the active tool.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (/input|textarea|select/i.test((e.target as HTMLElement)?.tagName ?? '')) return;
+      if (e.key === 'Escape') { cancelTool(); setSel(null); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel != null) {
+        setDrawings((ds) => ds.filter((d) => d.id !== sel));
+        setSel(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }); // re-bound every render so it always sees the latest state
+
+  // Switching stock: abandon half-drawn shapes.
+  useEffect(() => { cancelTool(); setSel(null); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Drawing primitives belong to the chart, which is torn down on unmount.
+  useEffect(() => () => { prims.current.clear(); preview.current = null; hostSeries.current = null; }, []);
+
+  // Style bar: edits the selected drawing, or the style the next drawing will get.
+  const applyStyle = (st: Style) => {
+    setLastStyle(st);
+    if (selected && !tool) setDrawings((ds) => ds.map((d) => (d.id === selected.id ? { ...d, style: st } : d)));
+  };
+  const styleShown = !tool && selected ? selected.style : lastStyle;
+  const deleteSelected = () => { if (selected) { setDrawings((ds) => ds.filter((d) => d.id !== selected.id)); setSel(null); } };
+  const clearAll = () => {
+    if (drawings.length && window.confirm(`Remove all ${drawings.length} drawing${drawings.length === 1 ? '' : 's'} on this stock?`)) {
+      setDrawings(() => []);
+      setSel(null);
+    }
+  };
+
   // ── render ──
   // Which candle the header describes: the one under the crosshair, else the latest.
   let hoverIdx = -1;
@@ -740,6 +983,9 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
 
   return (
     <div className="tv-chart">
+      <DrawingToolbar tool={tool} onTool={chooseTool} disabled={!n} canDelete={!!selected} onDelete={deleteSelected}
+        count={drawings.length} onClear={clearAll} hidden={hideDraw} onToggleHidden={() => setHideDraw((v) => !v)} />
+      <div className="tv-plot">
       <div ref={host} className="tv-host" />
       {header}
       {toolbarSlot && createPortal(
@@ -810,8 +1056,17 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
         }}
         onClose={() => setEditId(null)}
       />
+      {(tool || selected) && (
+        <Movable id="style" className="tv-style">
+          <span>{tool ? 'New line style' : 'Line style'}</span>
+          <StyleControls style={styleShown} onChange={applyStyle} />
+        </Movable>
+      )}
+      {tool && <div className="tv-hint">Click to place point {pending.length + 1} of {NEED[tool]} · Esc to cancel</div>}
+      {selected && !tool && <div className="tv-hint">Drag a point to reshape · drag the line to move · Delete to remove</div>}
       {loading && n > 0 && <div className="tv-loading">Loading older data…</div>}
       {!n && <div className="tv-empty">{loading ? 'Loading…' : 'Enter a token and scrip code, then press Fetch.'}</div>}
+      </div>
     </div>
   );
 }
