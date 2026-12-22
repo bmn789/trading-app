@@ -1,20 +1,8 @@
 import { useState, type ReactNode } from 'react';
+import { useRightMenu, type MenuTab as Tab } from '../lib/uiStore';
 import { ICONS, MenuItem, MenuSection, Switch } from './MenuItem';
 import TradePanel from './TradePanel';
 import { inr, usePaper } from '../lib/paperStore';
-
-type Tab = 'trade' | 'charts' | 'signals' | 'auto';
-const KEY = 'rightmenu.v1';
-
-const load = (): { open: boolean; tab: Tab } => {
-  // On phones the panel is a sheet over the chart, so start collapsed.
-  const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches;
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    if (v && typeof v.open === 'boolean' && (v.tab === 'trade' || v.tab === 'charts' || v.tab === 'signals' || v.tab === 'auto')) return mobile ? { ...v, open: false } : v;
-  } catch { /* ignore */ }
-  return { open: !mobile, tab: 'trade' };
-};
 
 /**
  * Collapsible right-hand menu. The rail of vertical tabs is always visible; clicking a tab opens its panel,
@@ -57,11 +45,9 @@ export default function RightMenu({
     auto: autoActive,
     trade: paper.positions.length + paper.shorts.length > 0,
   };
-  const [{ open, tab }, setState] = useState(load);
-  const set = (next: { open: boolean; tab: Tab }) => {
-    setState(next);
-    try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* ignore */ }
-  };
+  const open = useRightMenu((s) => s.open);
+  const tab = useRightMenu((s) => s.tab);
+  const set = useRightMenu((s) => s.setMenu);
   const [drawer, setDrawer] = useState(false); // phones: side drawer listing the tabs
   const pick = (t: Tab) => {
     setDrawer(false);

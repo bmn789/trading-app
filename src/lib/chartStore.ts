@@ -1,3 +1,4 @@
+import { create } from 'zustand';
 import { defaultChart, type SavedChart } from './chartValidate';
 import { chartService } from '../services/chartService';
 
@@ -9,7 +10,9 @@ export type { Drawing, Pt, SavedChart, Tool } from './chartValidate';
  * rendering anything that reads it; after that `loadChartState()` is a synchronous read of the in-memory copy
  * and `saveChartState()` updates it and sends the change to the server (debounced).
  */
-let state: SavedChart | null = null;
+// null until `initChartState()` has finished; `loadChartState()` then reads it synchronously.
+const store = create<{ state: SavedChart | null }>(() => ({ state: null }));
+const setState = (state: SavedChart) => { store.setState({ state }); return state; };
 let init: Promise<SavedChart> | null = null;
 let pending: Partial<SavedChart> = {};
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -20,12 +23,12 @@ export function initChartState(): Promise<SavedChart> {
   return (init ??= chartService.getState()
     .then(({ status, state: saved }) => {
       if (status === 401) return defaultChart(); // chartService has already sent the user to /login
-      return (state = saved ? { ...defaultChart(), ...saved } : defaultChart());
+      return setState(saved ? { ...defaultChart(), ...saved } : defaultChart());
     })
-    .catch(() => (state = defaultChart())));
+    .catch(() => setState(defaultChart())));
 }
 
-export const loadChartState = (): SavedChart => state ?? defaultChart();
+export const loadChartState = (): SavedChart => store.getState().state ?? defaultChart();
 
 function flush(keepalive = false) {
   clearTimeout(timer);
@@ -38,7 +41,7 @@ function flush(keepalive = false) {
 
 /** Merges `patch` into the saved state. */
 export function saveChartState(patch: Partial<SavedChart>) {
-  state = { ...loadChartState(), ...patch };
+  setState({ ...loadChartState(), ...patch });
   pending = { ...pending, ...patch };
   clearTimeout(timer);
   timer = setTimeout(() => flush(), SAVE_DELAY);

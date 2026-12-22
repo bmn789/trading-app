@@ -1,12 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-
-type Off = { x: number; y: number };
-const KEY = (id: string) => `stocks.toolpos.${id}`;
+import { useToolPos, type Off } from '../lib/uiStore';
 
 /**
  * Wraps a floating toolbar so it can be dragged by the grip box (✥) along its bottom edge. It keeps its CSS position and only
  * adds a translate offset, kept inside the parent. Double-click the grip to put it back. The offset is
- * remembered in localStorage per `id`.
+ * remembered per `id` (zustand `persist`, in localStorage).
  */
 export default function Movable({
   id,
@@ -18,13 +16,7 @@ export default function Movable({
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [off, setOff] = useState<Off>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(KEY(id)) ?? '') as Off;
-    } catch {
-      return { x: 0, y: 0 };
-    }
-  });
+  const [off, setOff] = useState<Off>(() => useToolPos.getState().pos[id] ?? { x: 0, y: 0 });
   const drag = useRef<{ px: number; py: number; ox: number; oy: number; minX: number; maxX: number; minY: number; maxY: number } | null>(null);
 
   // Allowed offset range so the whole element stays inside its positioned parent.
@@ -58,9 +50,7 @@ export default function Movable({
 
   useEffect(() => {
     if (drag.current) return;
-    try {
-      localStorage.setItem(KEY(id), JSON.stringify(off));
-    } catch { /* storage unavailable: position just isn't remembered */ }
+    useToolPos.getState().setPos(id, off);
   }, [off, id]);
 
   const onDown = (e: React.PointerEvent) => {

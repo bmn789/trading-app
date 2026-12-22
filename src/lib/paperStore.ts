@@ -1,4 +1,5 @@
-import { useSyncExternalStore } from 'react';
+import { useEffect } from 'react';
+import { create, useStore } from 'zustand';
 import { freshAccount, type Paper, type Result } from './paperCore';
 import type { OrderInput } from './schemas/paper';
 import { paperService } from '../services/paperService';
@@ -10,16 +11,11 @@ import { paperService } from '../services/paperService';
 export { START_CASH, inr, marketOpen, istDayOf, DUP_SIGNAL, isFno, closedMessage, intradayPnl } from './paperCore';
 export type { Paper, Position, Short, Trade, Result } from './paperCore';
 
-let cache: Paper | null = null;
+// `loaded` is false until the first answer from the server; until then the default account is shown.
+const store = create<{ account: Paper; loaded: boolean }>(() => ({ account: freshAccount(), loaded: false }));
+const get = (): Paper => store.getState().account;
+const set = (next: Paper) => store.setState({ account: next, loaded: true });
 let loading: Promise<void> | null = null;
-const listeners = new Set<() => void>();
-
-const SERVER: Paper = freshAccount();
-const get = (): Paper => cache ?? SERVER;
-const set = (next: Paper) => {
-  cache = next;
-  listeners.forEach((l) => l());
-};
 
 /** Always re-reads the account from the database and returns it (use before an automatic order decides what to do). */
 export async function fetchAccount(): Promise<Paper> {
@@ -29,20 +25,18 @@ export async function fetchAccount(): Promise<Paper> {
 
 /** Loads the account from the server (once; pass `force` to reload). */
 export function loadAccount(force = false): Promise<void> {
-  if (cache && !force) return Promise.resolve();
+  if (store.getState().loaded && !force) return Promise.resolve();
   return (loading ??= paperService.getAccount()
     .then(({ data }) => { if (data.account) set(data.account); })
     .catch(() => { /* keep showing the default until the next attempt */ })
     .finally(() => { loading = null; }));
 }
 
-const subscribe = (cb: () => void) => {
-  listeners.add(cb);
-  void loadAccount();
-  return () => { listeners.delete(cb); };
-};
-
-export const usePaper = (): Paper => useSyncExternalStore(subscribe, get, () => SERVER);
+/** The paper account for React. Loads it from the server on first use. */
+export function usePaper(): Paper {
+  useEffect(() => { void loadAccount(); }, []);
+  return useStore(store, (s) => s.account);
+}
 
 async function order(payload: OrderInput): Promise<Result> {
   try {
