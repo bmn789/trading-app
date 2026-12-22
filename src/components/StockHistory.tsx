@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Candle } from '../lib/indStockApi';
 import { stockService } from '../services/stockService';
+import { utcDay, utcDayToMs } from '../lib/time';
 import { applyTick, type Tick } from '../lib/liveCandle';
 import { useLiveTicks } from '../lib/useLiveTicks';
 import StockChart from './StockChart';
@@ -16,7 +17,6 @@ const windowDays = (iv: string) => {
   const m = /^(\d+)minute$/.exec(iv);
   return m ? (parseInt(m[1], 10) >= 60 ? 15 : 7) : 365;
 };
-const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 
 // ?scrip=NSE_2885 (also ?code=): a scrip code such as NSE_2885, BSE_500325 or NFO_51011. Anything else is ignored.
@@ -39,7 +39,7 @@ type Loaded = { stock: Stock; interval: string };
 
 // No date pickers: always start from now and page backwards. Paging stops when a window returns no
 // older candles, or at this hard floor.
-const FLOOR = new Date('1990-01-01').getTime();
+const FLOOR = utcDayToMs('1990-01-01');
 
 /** Waits for the saved chart setup to load from the server before rendering the chart page. */
 export default function StockHistory() {
@@ -98,7 +98,7 @@ function StockHistoryInner() {
       setLoaded(q);
       setWindowStart(start);
       setExhausted(existing.length > 0 && merged.length === existing.length);
-      setMessage({ type: 'ok', text: `${merged.length.toLocaleString('en-IN')} candles · back to ${isoDay(start)}` });
+      setMessage({ type: 'ok', text: `${merged.length.toLocaleString('en-IN')} candles · back to ${utcDay(start)}` });
     } catch (err) {
       setMessage({ type: 'err', text: (err as Error).message });
     } finally {

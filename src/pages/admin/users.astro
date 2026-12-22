@@ -1,6 +1,7 @@
 ---
 import Nav from '../../components/Nav.astro';
 import { getDb, type SessionDoc, type UserDoc } from '../../lib/server/db';
+import { fmtDateTime } from '../../lib/time';
 import '../../styles/stocks.css';
 
 export const prerender = false;
@@ -49,7 +50,7 @@ const weekAgo = Date.now() - 7 * 86400000;
 const newThisWeek = rows.filter((r) => new Date(r.createdAt).getTime() >= weekAgo).length;
 const activePct = total ? Math.round((activeCount / total) * 100) : 0;
 
-const fmt = (d: Date) => new Date(d).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+const fmt = (d: Date) => fmtDateTime(d);
 const initials = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
 
 const stats = [
@@ -195,12 +196,13 @@ const stats = [
 </style>
 
 <script>
+	import { fmtDateTime } from '../../lib/time';
 	type T = { ts: number; side: 'BUY' | 'SELL'; product?: string; code: string; name: string; qty: number; price: number; realized: number };
 	const data = JSON.parse(document.getElementById('trade-data')?.textContent || '{}') as Record<string, { name: string; email: string; trades: T[] }>;
 	const modal = document.getElementById('trades-modal') as HTMLDialogElement | null;
 	const rowsEl = document.getElementById('tm-rows')!;
 	const inr = (n: number) => `${n < 0 ? '-' : ''}₹${Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-	const when = (ts: number) => new Date(ts).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' });
+	const when = (ts: number) => fmtDateTime(ts);
 	const el = (tag: string, text: string, cls = '') => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
 
 	document.querySelectorAll<HTMLButtonElement>('.trades-btn').forEach((btn) => {

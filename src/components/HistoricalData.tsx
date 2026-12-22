@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Candle } from '../lib/indStockApi';
 import { stockService } from '../services/stockService';
+import { fmtDay as fmtDate, fmtMonth as fmtTick } from '../lib/time';
 import { initChartState } from '../lib/chartStore';
 import type { Stock } from './StockSearch';
 
@@ -8,8 +9,6 @@ const DAY = 86400000;
 const WINDOW = 365; // days per request (API max for daily candles)
 
 const ms = (ts: number) => (ts < 1e12 ? ts * 1000 : ts);
-const fmtDate = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
-const fmtTick = (t: number) => new Date(t).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
 
 type Pt = { t: number; pct: number; close: number };
 

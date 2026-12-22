@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { fmtDateTime } from '../lib/time';
 import { useLastPrices } from '../lib/useLastPrices';
 import { buildPortfolio } from '../lib/portfolio';
 import { useSquareOff } from '../lib/useSquareOff';
@@ -115,7 +116,7 @@ export default function Dashboard() {
               <tbody>
                 {paper.trades.map((t) => (
                   <tr key={t.id}>
-                    <td>{new Date(t.ts).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
+                    <td>{fmtDateTime(t.ts)}</td>
                     <td><span className={`ty ${t.product === 'INTRADAY' ? 'ty-intraday' : 'ty-delivery'}`}>{t.product === 'INTRADAY' ? 'Intraday' : 'Delivery'}</span></td>
                     <td className={t.side === 'BUY' ? 'up' : 'down'}><b>{t.side}</b>{t.auto && <small>Auto</small>}</td>
                     <td><StockLink code={t.code} name={t.name} /></td>

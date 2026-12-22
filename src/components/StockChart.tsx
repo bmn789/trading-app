@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Movable from './Movable';
+import { fmtCandleTime, fmtClock } from '../lib/time';
 import StyleControls, { PALETTE, type Style } from './StyleControls';
 import ChartTypeSelect from './ChartTypeSelect';
 import { ICONS, MenuItem, Switch } from './MenuItem';
@@ -56,15 +57,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 // Pan limits: the first / last candle may be dragged until it sits in the middle of the plot.
 const minRight = (pw: number, step: number) => pw / (2 * step);
 const maxRight = (len: number, pw: number, step: number) => len + pw / (2 * step);
-const fmtDate = (ts: number, intraday: boolean, long = false) =>
-  new Date(ts * 1000).toLocaleString('en-IN', {
-    timeZone: 'Asia/Kolkata',
-    hour12: false,
-    day: '2-digit',
-    month: 'short',
-    ...(long || !intraday ? { year: '2-digit' } : {}),
-    ...(intraday ? { hour: '2-digit', minute: '2-digit' } : {}),
-  });
+const fmtDate = fmtCandleTime;
 const fmtNum = (n: number) => n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtVol = (n: number) =>
   n >= 1e7 ? `${(n / 1e7).toFixed(2)}Cr` : n >= 1e5 ? `${(n / 1e5).toFixed(2)}L` : n.toLocaleString('en-IN');
@@ -195,7 +188,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     const price = candles[candles.length - 1].c;
     // One id per crossover per target: the server keeps it, so two tabs / a retry can't fill the same signal twice.
     const signal = `ma:${st.code}:${interval ?? ''}:${set.kind}${set.fast}-${set.slow}:${cross.ts}:${set.exitOnly ? exitOid : set.product}`;
-    const time = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const time = fmtClock();
 
     void (async () => {
       try {
