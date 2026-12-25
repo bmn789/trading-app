@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import StyleControls, { type Style } from './StyleControls';
 import { POWER_DEFAULTS, type PowerSettings } from '../lib/candlePatterns';
+import { STRUCT_DEFAULTS, STRUCT_SWING_LIMITS, type StructSettings } from '../lib/marketStructure';
+import { MARK_DEFAULTS, MARK_LIMITS, type MarkSettings } from '../lib/candleMarks';
 
 export type Indicator = { id: number; kind: 'sma' | 'ema'; period: number; style: Style; visible: boolean };
 
@@ -152,6 +154,104 @@ export function PowerCandleSettings({
         </div>
         <div className="set-foot">
           <button type="button" onClick={() => onChange({ ...POWER_DEFAULTS })}>Reset</button>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={() => { onApply(s); onClose(); }}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Modal: customise Candle Marks (a mark on every Nth candle). */
+export function CandleMarkSettings({
+  open,
+  settings,
+  onApply,
+  onClose,
+}: {
+  open: boolean;
+  settings: MarkSettings;
+  onApply: (s: MarkSettings) => void;
+  onClose: () => void;
+}) {
+  const [s, setDraft] = useState(settings);
+  useEffect(() => { if (open) setDraft(settings); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onChange = (patch: Partial<MarkSettings>) => setDraft((d) => ({ ...d, ...patch }));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Candle Marks settings"
+        onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-title">Candle Marks</div>
+        <div className="set-body">
+          <label className="set-row" title="A mark is put on top of every this-many-th candle, counted back from the newest candle (20 = the newest, then every 20th before it)">
+            Mark every (candles)
+            <NumField value={s.candles} min={MARK_LIMITS[0]} max={MARK_LIMITS[1]} onChange={(candles) => onChange({ candles: Math.floor(candles) })} />
+          </label>
+        </div>
+        <div className="set-foot">
+          <button type="button" onClick={() => onChange({ ...MARK_DEFAULTS })}>Reset</button>
+          <button type="button" onClick={onClose}>Cancel</button>
+          <button type="button" onClick={() => { onApply(s); onClose(); }}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Modal: customise the market structure labels (swing size, which of HH / HL / LH / LL to show). */
+export function MarketStructureSettings({
+  open,
+  settings,
+  onApply,
+  onClose,
+}: {
+  open: boolean;
+  settings: StructSettings;
+  onApply: (s: StructSettings) => void;
+  onClose: () => void;
+}) {
+  const [s, setDraft] = useState(settings);
+  useEffect(() => { if (open) setDraft(settings); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onChange = (patch: Partial<StructSettings>) => setDraft((d) => ({ ...d, ...patch }));
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  if (!open) return null;
+  const checks: { key: 'showHH' | 'showHL' | 'showLH' | 'showLL'; label: string }[] = [
+    { key: 'showHH', label: 'Higher high (HH)' },
+    { key: 'showHL', label: 'Higher low (HL)' },
+    { key: 'showLH', label: 'Lower high (LH)' },
+    { key: 'showLL', label: 'Lower low (LL)' },
+  ];
+  return (
+    <div className="modal-backdrop" onMouseDown={onClose}>
+      <div className="modal modal-sm" role="dialog" aria-modal="true" aria-label="Market structure settings"
+        onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-title">Market structure (HH · HL · LH · LL)</div>
+        <div className="set-body">
+          <label className="set-row" title="A high / low is a swing point when it beats this many candles on each side. Bigger = fewer, more important swings">
+            Swing size (candles each side)
+            <NumField value={s.swing} min={STRUCT_SWING_LIMITS[0]} max={STRUCT_SWING_LIMITS[1]} onChange={(swing) => onChange({ swing: Math.floor(swing) })} />
+          </label>
+          {checks.map((c) => (
+            <label key={c.key} className="set-row set-check">
+              <input type="checkbox" checked={s[c.key]} onChange={(e) => onChange({ [c.key]: e.target.checked })} />
+              {c.label}
+            </label>
+          ))}
+        </div>
+        <div className="set-foot">
+          <button type="button" onClick={() => onChange({ ...STRUCT_DEFAULTS })}>Reset</button>
           <button type="button" onClick={onClose}>Cancel</button>
           <button type="button" onClick={() => { onApply(s); onClose(); }}>Apply</button>
         </div>

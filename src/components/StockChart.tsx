@@ -30,10 +30,12 @@ import DrawingToolbar from './DrawingToolbar';
 import { DrawingPrimitive } from '../lib/drawingPrimitive';
 import ChartTypeSelect from './ChartTypeSelect';
 import { ICONS, MenuItem, Switch } from './MenuItem';
-import { IndicatorSearch, IndicatorSettings, PowerCandleSettings, type CatalogItem, type Indicator } from './IndicatorModals';
+import { CandleMarkSettings, MarketStructureSettings, IndicatorSearch, IndicatorSettings, PowerCandleSettings, type CatalogItem, type Indicator } from './IndicatorModals';
+import { findCandleMarks } from '../lib/candleMarks';
 import { loadChartState, saveChartState, type Drawing, type Pt, type Tool } from '../lib/chartStore';
 import { findLatestLevels, findLevels } from '../lib/supportResistance';
 import { findOpenBreakouts, findPowerCandles } from '../lib/candlePatterns';
+import { findStructure } from '../lib/marketStructure';
 import { calcMacd } from '../lib/macd';
 import { calcMA, latestMaCross, maCrossings } from '../lib/movingAverage';
 import MaAutoPanel, { type ExitItem, type MaStatus } from './MaAutoPanel';
@@ -129,13 +131,29 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [bcSet, setBcSet] = useState(saved.bcSettings);
   const [bcEdit, setBcEdit] = useState(false); // Power Candles settings modal
   const [obOn, setObOn] = useState(saved.obOn);
+  const [gapOn, setGapOn] = useState(saved.gapOn);
+  const [gapVisible, setGapVisible] = useState(saved.gapVisible);
+  const [gapSet, setGapSet] = useState(saved.gapSettings);
+  const [gapEdit, setGapEdit] = useState(false); // Candle Marks settings modal
+  const [msOn, setMsOn] = useState(saved.msOn);
+  const [msVisible, setMsVisible] = useState(saved.msVisible);
+  const [msSet, setMsSet] = useState(saved.msSettings);
+  const [msEdit, setMsEdit] = useState(false); // market structure settings modal
   const [maSet, setMaSet] = useState<MaAutoSettings>(saved.maAuto);
   const [maOn, setMaOn] = useState(saved.maOn); // draw the two MAs + their crossovers
   const [maTrade, setMaTrade] = useState(false); // place paper orders on crossovers; never restored, always starts off
   const [maStatus, setMaStatus] = useState<MaStatus>(null);
-  useEffect(() => onSignalsActive?.(bcOn || obOn), [bcOn, obOn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => onSignalsActive?.(bcOn || obOn || gapOn || msOn), [bcOn, obOn, gapOn, msOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onAutoActive?.(maOn), [maOn]); // eslint-disable-line react-hooks/exhaustive-deps
   const [obVisible, setObVisible] = useState(saved.obVisible);
+  const structure = useMemo(
+    () => (msOn && msVisible ? findStructure(candles, msSet) : []),
+    [msOn, msVisible, candles, msSet],
+  );
+  const candleMarks = useMemo(
+    () => (gapOn && gapVisible ? findCandleMarks(candles.length, gapSet.candles) : []),
+    [gapOn, gapVisible, candles.length, gapSet.candles],
+  );
   const openBreaks = useMemo(
     () => (obOn && obVisible && intraday ? findOpenBreakouts(candles) : []),
     [obOn, obVisible, intraday, candles],
@@ -165,11 +183,11 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   // Remember the chart setup. Drawings change on every pointer-move while being dragged, so write after a short pause.
   useEffect(() => {
     const t = setTimeout(
-      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, maOn, maAuto: maSet, drawings: store, lastStyle }),
+      () => saveChartState({ chartType: type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSettings: bcSet, obOn, obVisible, gapOn, gapVisible, gapSettings: gapSet, msOn, msVisible, msSettings: msSet, maOn, maAuto: maSet, drawings: store, lastStyle }),
       300,
     );
     return () => clearTimeout(t);
-  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, maOn, maSet, store, lastStyle]);
+  }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, gapOn, gapVisible, gapSet, msOn, msVisible, msSet, maOn, maSet, store, lastStyle]);
 
   // ── MA Auto: paper-trade when the fast MA crosses the slow one (on the last closed candle) ──
   // Every position is an order with an order id (oid). Buying more adds to the same order; Exit only closes the
@@ -619,6 +637,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     }
   }, [levels, latest, theme]);
 
+
   // Signal markers: power candles, open-candle breakouts and the MA crossovers.
   useEffect(() => {
     const s = lw.current;
@@ -638,6 +657,19 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       const buy = b.dir > 0;
       add(`ob${b.i}`, b.i, buy, buy ? bcSet.buyColor : bcSet.sellColor, buy ? 'ORB BUY' : 'ORB SELL', `${buy ? 'BUY' : 'SELL'} · open candle breakout · ${when(b.i)}`);
     }
+    for (const i of candleMarks) {
+      const id = `cm${i}`;
+      const nth = candles.length - 1 - i; // candles back from the newest: newest mark = 0, then N, 2N, ...
+      list.push({ id, time: toTime(candles[i].ts), position: 'aboveBar', shape: 'circle', color: theme.line, text: String(nth) });
+      tips.set(id, `${nth ? `${nth} candles back` : 'Newest candle'} (mark every ${gapSet.candles}) · ${when(i)}`);
+    }
+    for (const p of structure) {
+      const high = p.kind === 'HH' || p.kind === 'LH';
+      const bull = p.kind === 'HH' || p.kind === 'HL';
+      const id = `ms${p.kind}${p.i}`;
+      list.push({ id, time: toTime(candles[p.i].ts), position: high ? 'aboveBar' : 'belowBar', shape: 'circle', color: bull ? theme.up : theme.down, text: p.kind });
+      tips.set(id, `${p.kind} · ${{ HH: 'higher high', HL: 'higher low', LH: 'lower high', LL: 'lower low' }[p.kind]} ${fmtNum(p.price)} · ${when(p.i)}`);
+    }
     if (maLines) {
       for (const c of maLines.marks) {
         const up = c.dir > 0;
@@ -651,7 +683,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     list.sort((a, b) => (a.time as number) - (b.time as number));
     tipById.current = tips;
     for (const m of s.markers) m.setMarkers(list);
-  }, [bigCandles, openBreaks, maLines, crosses, bcSet, maSet.kind, maSet.fast, maSet.slow, candles, intraday, theme]);
+  }, [bigCandles, openBreaks, structure, candleMarks, gapSet.candles, maLines, crosses, bcSet, maSet.kind, maSet.fast, maSet.slow, candles, intraday, theme]);
 
 
   // ── drawing tools ──
@@ -1027,6 +1059,32 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
               </span>
             </div>
           )}
+          <MenuItem icon={ICONS.candle} label="Market Structure" hint="Higher high / higher low / lower high / lower low"
+            role="switch" active={msOn} trailing={<Switch on={msOn} />}
+            onClick={() => { setMsOn(!msOn); if (!msOn) setMsVisible(true); }} />
+          {msOn && (
+            <div className="mi-sub">
+              <span>{msVisible ? `${structure.filter((p) => p.kind === 'HH').length} HH · ${structure.filter((p) => p.kind === 'HL').length} HL · ${structure.filter((p) => p.kind === 'LH').length} LH · ${structure.filter((p) => p.kind === 'LL').length} LL` : 'Hidden'}</span>
+              <span className="mi-actions">
+                <button type="button" title={msVisible ? 'Hide' : 'Show'} aria-label={msVisible ? 'Hide' : 'Show'}
+                  onClick={() => setMsVisible((v) => !v)}>{msVisible ? '👁' : '🚫'}</button>
+                <button type="button" title="Customize" aria-label="Customize" onClick={() => setMsEdit(true)}>⚙</button>
+              </span>
+            </div>
+          )}
+          <MenuItem icon={ICONS.candle} label="Candle Marks" hint="A mark on top of every Nth candle"
+            role="switch" active={gapOn} trailing={<Switch on={gapOn} />}
+            onClick={() => { setGapOn(!gapOn); if (!gapOn) setGapVisible(true); }} />
+          {gapOn && (
+            <div className="mi-sub">
+              <span>{gapVisible ? `Every ${gapSet.candles} candles · ${candleMarks.length} marks` : 'Hidden'}</span>
+              <span className="mi-actions">
+                <button type="button" title={gapVisible ? 'Hide' : 'Show'} aria-label={gapVisible ? 'Hide' : 'Show'}
+                  onClick={() => setGapVisible((v) => !v)}>{gapVisible ? '👁' : '🚫'}</button>
+                <button type="button" title="Customize" aria-label="Customize" onClick={() => setGapEdit(true)}>⚙</button>
+              </span>
+            </div>
+          )}
         </>,
         signalsSlot,
       )}
@@ -1040,6 +1098,10 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       )}
       <PowerCandleSettings open={bcEdit} settings={bcSet} onClose={() => setBcEdit(false)}
         onApply={setBcSet} />
+      <MarketStructureSettings open={msEdit} settings={msSet} onClose={() => setMsEdit(false)}
+        onApply={setMsSet} />
+      <CandleMarkSettings open={gapEdit} settings={gapSet} onClose={() => setGapEdit(false)}
+        onApply={setGapSet} />
       <IndicatorSearch open={indSearch} onClose={() => setIndSearch(false)} onPick={pickInd} />
       <IndicatorSettings
         indicators={indicators}

@@ -4,6 +4,8 @@ import type { Indicator } from '../components/IndicatorModals';
 import type { Stock } from '../components/StockSearch';
 import type { Style } from '../components/StyleControls';
 import { POWER_DEFAULTS, type PowerSettings } from './candlePatterns';
+import { STRUCT_DEFAULTS, STRUCT_SWING_LIMITS, type StructSettings } from './marketStructure';
+import { MARK_DEFAULTS, MARK_LIMITS, type MarkSettings } from './candleMarks';
 import { PALETTE } from './palette';
 
 /** Saved chart setup: shared by the browser (chartStore.ts) and the server (api/charts/state.ts), which sanitizes input. */
@@ -57,6 +59,12 @@ export type SavedChart = {
   bcSettings: PowerSettings;
   obOn: boolean; // open-candle breakout signal
   obVisible: boolean;
+  gapOn: boolean; // candle marks: a mark on every Nth candle
+  gapVisible: boolean;
+  gapSettings: MarkSettings;
+  msOn: boolean; // market structure: HH / HL / LH / LL labels on the swing points
+  msVisible: boolean;
+  msSettings: StructSettings;
   maOn: boolean; // MA Auto lines + crossovers shown on the chart (trading itself always starts off)
   maAuto: MaAutoSettings;
   drawings: Record<string, Drawing[]>; // per scrip code
@@ -79,6 +87,12 @@ export const defaultChart = (): SavedChart => ({
   bcSettings: { ...POWER_DEFAULTS },
   obOn: false,
   obVisible: true,
+  gapOn: false,
+  gapVisible: true,
+  gapSettings: { ...MARK_DEFAULTS },
+  msOn: false,
+  msVisible: true,
+  msSettings: { ...STRUCT_DEFAULTS },
   maOn: false,
   maAuto: { ...MA_AUTO_DEFAULTS },
   drawings: {},
@@ -124,6 +138,18 @@ const bcSettingsSchema = z.object({
   sellColor: z.string().regex(HEX).catch(bcDefaults.sellColor),
 });
 
+const gapSettingsSchema = z.object({
+  candles: num(MARK_DEFAULTS.candles, MARK_LIMITS[0], MARK_LIMITS[1], true),
+});
+
+const msSettingsSchema = z.object({
+  swing: num(STRUCT_DEFAULTS.swing, STRUCT_SWING_LIMITS[0], STRUCT_SWING_LIMITS[1], true),
+  showHH: z.boolean().catch(STRUCT_DEFAULTS.showHH),
+  showHL: z.boolean().catch(STRUCT_DEFAULTS.showHL),
+  showLH: z.boolean().catch(STRUCT_DEFAULTS.showLH),
+  showLL: z.boolean().catch(STRUCT_DEFAULTS.showLL),
+});
+
 const maDefaults = MA_AUTO_DEFAULTS;
 const maAutoSchema = z.object({
   fast: num(maDefaults.fast, 1, 1000, true),
@@ -160,6 +186,12 @@ export const chartFields = {
   bcSettings: bcSettingsSchema,
   obOn: z.boolean(),
   obVisible: z.boolean(),
+  gapOn: z.boolean(),
+  gapVisible: z.boolean(),
+  gapSettings: gapSettingsSchema,
+  msOn: z.boolean(),
+  msVisible: z.boolean(),
+  msSettings: msSettingsSchema,
   maOn: z.boolean(),
   maAuto: maAutoSchema,
   drawings: drawingsSchema,
