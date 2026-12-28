@@ -57,14 +57,17 @@ export const squareOffSchema = z.object({
   dayCloses: z.record(z.string(), priceMap).default({}),
 });
 
+/** Optional field that may also arrive as `null`: MongoDB stores an `undefined` property as null, and old rows have it. */
+const opt = <T extends z.ZodType>(s: T) => s.nullish().transform((v) => v ?? undefined);
+
 const trade = z.object({
   id: z.number(),
-  oid: z.string().optional(),
+  oid: opt(z.string()),
   ts: z.number(),
   side: z.enum(['BUY', 'SELL']),
-  product: z.literal('INTRADAY').optional(),
-  long: z.boolean().optional(),
-  auto: z.boolean().optional(),
+  product: opt(z.literal('INTRADAY')),
+  long: opt(z.boolean()),
+  auto: opt(z.boolean()),
   code: z.string(),
   name: z.string(),
   qty: z.number(),
@@ -78,12 +81,12 @@ export const paperSchema = z.object({
   positions: z.array(z.object({ oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), avg: z.number() })),
   shorts: z.array(
     z.object({
-      oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), entry: z.number(), day: z.number(), long: z.boolean().optional(),
+      oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), entry: z.number(), day: z.number(), long: opt(z.boolean()),
     }),
   ),
   trades: z.array(trade),
   realized: z.number(),
-  signals: z.array(z.string()).optional(),
+  signals: opt(z.array(z.string())),
 }) satisfies z.ZodType<Paper>;
 
 const account = paperSchema.optional().catch(undefined);

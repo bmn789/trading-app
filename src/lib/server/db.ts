@@ -14,7 +14,7 @@ export function getDb(): Promise<Db> {
   return (cache.db ??= (async () => {
     const uri = ENV.MONGODB_URI;
     if (!uri) throw new Error('MONGODB_URI is not set on the server (.env)');
-    const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 8000 });
+    const client = new MongoClient(uri, { maxPoolSize: 10, serverSelectionTimeoutMS: 8000, ignoreUndefined: true });
     try {
       await client.connect();
       const db = client.db(ENV.MONGODB_DB);

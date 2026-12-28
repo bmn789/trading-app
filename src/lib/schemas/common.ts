@@ -6,7 +6,9 @@ export const firstMessage = (e: z.ZodError, fallback = 'Invalid request') => e.i
 /** Parses an API response; anything that does not match the schema counts as an empty response (`{}`). */
 export const parseResponse = <T extends z.ZodType>(schema: T, data: unknown): z.output<T> => {
   const r = schema.safeParse(data);
-  return r.success ? r.data : schema.parse({});
+  if (r.success) return r.data;
+  console.warn('API response did not match its schema; treating it as empty.', r.error.issues);
+  return schema.parse({});
 };
 
 /** Mirrors `Number(v)`: lets the business rules in paperCore produce the "enter a valid price" style messages. */
