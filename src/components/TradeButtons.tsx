@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { closedMessage, inr, marketOpen, openLong, openShort, placeOrder, usePaper } from '../lib/paperStore';
+import { closeShort, closedMessage, exitOrder, inr, marketOpen, openLong, openShort, placeOrder, usePaper } from '../lib/paperStore';
 
 type Product = 'DELIVERY' | 'INTRADAY';
 
@@ -7,7 +7,18 @@ type Product = 'DELIVERY' | 'INTRADAY';
  * Buy / Sell buttons for one stock. Orders fill at `price` (the latest live price).
  * Both can be Delivery (buy / sell shares you hold) or Intraday (buy or sell without holding; must be closed the same day).
  */
-export default function TradeButtons({ stock, price }: { stock: { code: string; name: string } | null; price: number | null }) {
+export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entrySide, intraday: intradayRow }: {
+  stock: { code: string; name: string } | null;
+  price: number | null;
+  /** Order id this row belongs to. Shows an Exit button that closes the whole order (so the opposite-side button is hidden). */
+  exitOid?: string;
+  /** Shares in that order: the most Exit can close (the user picks all or part of it). */
+  orderQty?: number;
+  /** With `exitOid`: the side that adds to the order (BUY for a holding / intraday buy, SELL for an intraday sell). */
+  entrySide?: 'BUY' | 'SELL';
+  /** The order is an intraday one, so the ticket opens on Intraday. */
+  intraday?: boolean;
+}) {
   const paper = usePaper();
   const [side, setSide] = useState<'BUY' | 'SELL' | null>(null);
   const [product, setProduct] = useState<Product>('DELIVERY');
@@ -15,6 +26,9 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
   const [busy, setBusy] = useState(false);
+  const [exiting, setExiting] = useState(false);
+  const [exitQty, setExitQty] = useState('1');
+  const [exitError, setExitError] = useState('');
 
   if (!stock) return null;
   const tradable = marketOpen(Date.now(), stock.code); // F&O contracts trade until 3:40 PM, stocks until 3:30 PM
@@ -26,7 +40,7 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
 
   const open = (s: 'BUY' | 'SELL') => {
     setSide(s);
-    setProduct(s === 'SELL' && held === 0 ? 'INTRADAY' : 'DELIVERY');
+    setProduct(intradayRow || (s === 'SELL' && held === 0) ? 'INTRADAY' : 'DELIVERY');
     setQty('1');
     setError('');
     setDone('');
@@ -43,15 +57,67 @@ export default function TradeButtons({ stock, price }: { stock: { code: string; 
     window.setTimeout(() => setDone(''), 4000);
   };
 
+  const xn = parseInt(exitQty, 10) || 0;
+  const openExit = () => { setExitQty(String(orderQty)); setExitError(''); setDone(''); setExiting(true); };
+  /** Closes all or part of the order (`exitOid`) at the live price. */
+  const exit = async () => {
+    if (!exitOid || price == null || busy) return;
+    if (!Number.isInteger(xn) || xn < 1 || xn > orderQty) return setExitError(`Enter a quantity between 1 and ${orderQty}`);
+    setBusy(true);
+    const r = await (xn === orderQty
+      ? exitOrder(exitOid, price)
+      : intradayRow
+        ? closeShort(stock.code, xn, price, false, undefined, exitOid)
+        : placeOrder('SELL', stock, xn, price));
+    setBusy(false);
+    if (!r.ok) return setExitError(r.error);
+    setExiting(false);
+    setDone(`Exited ${xn} × ${stock.name} @ ${inr(price)}`);
+    window.setTimeout(() => setDone(''), 4000);
+  };
+
   return (
     <>
       <div className="trade-btns">
-        <button type="button" className="buy" disabled={price == null || !tradable}
-          title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('BUY')}>Buy</button>
-        <button type="button" className="sell" disabled={price == null || !tradable}
-          title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('SELL')}>Sell</button>
+        {(!exitOid || entrySide !== 'SELL') && (
+          <button type="button" className="buy" disabled={price == null || !tradable}
+            title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('BUY')}>{exitOid ? 'Add' : 'Buy'}</button>
+        )}
+        {(!exitOid || entrySide === 'SELL') && (
+          <button type="button" className="sell" disabled={price == null || !tradable}
+            title={tradable ? undefined : closedMessage(stock.code)} onClick={() => open('SELL')}>{exitOid ? 'Add' : 'Sell'}</button>
+        )}
+        {exitOid && (
+          <button type="button" className="exit" disabled={price == null || !tradable || busy}
+            title={tradable ? `Exit order #${exitOid} (all or part)` : closedMessage(stock.code)} onClick={openExit}>Exit</button>
+        )}
         {done && <span className="msg-ok text-xs">{done}</span>}
       </div>
+
+      {exiting && exitOid && price != null && (
+        <div className="modal-backdrop" onClick={() => setExiting(false)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-title">Exit {stock.name}</div>
+            <div className="set-body">
+              <div className="set-row"><span>Price</span><b>{inr(price)}</b></div>
+              <label className="set-row">Quantity to exit
+                <input type="number" min={1} max={orderQty} step={1} value={exitQty} autoFocus
+                  onChange={(e) => setExitQty(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && exit()} />
+              </label>
+              <div className="qty-chips">
+                <button type="button" className="qty-chip" onClick={() => setExitQty(String(orderQty))}>All ({orderQty})</button>
+              </div>
+              <div className="set-row"><span>Exit value</span><b>{inr(xn * price)}</b></div>
+              <div className="set-row text-muted"><span>Remaining after exit</span><span>{Math.max(orderQty - xn, 0)}</span></div>
+              {exitError && <div className="msg-err px-2 py-1 text-xs">{exitError}</div>}
+            </div>
+            <div className="set-foot">
+              <button type="button" className="btn-ghost" onClick={() => setExiting(false)}>Cancel</button>
+              <button type="button" className="exit" disabled={busy} onClick={exit}>{xn === orderQty ? 'Confirm Exit' : `Exit ${xn || ''} ${xn === 1 ? 'share' : 'shares'}`}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {side && price != null && (
         <div className="modal-backdrop" onClick={() => setSide(null)}>

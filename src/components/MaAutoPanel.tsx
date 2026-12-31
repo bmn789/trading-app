@@ -32,7 +32,7 @@ export const openPnl = (i: ExitItem, price: number) => (i.kind === 'delivery' ||
 
 /**
  * "MA Auto" row for the Signals tab. The first switch draws the fast / slow moving averages and marks their
- * crossovers; the second switch ("Start paper trade") also places paper orders on every new crossover.
+ * crossovers; the second switch ("Start virtual trade") also places virtual orders on every new crossover.
  * The settings sit inline under the switches, like the other signals' controls.
  */
 export default function MaAutoPanel({
@@ -143,13 +143,13 @@ export default function MaAutoPanel({
         <button type="button" role="switch" aria-checked={trading} className={`ma-trade${trading ? ' on' : ''}`}
           disabled={!trading && blocked} onClick={onTrading}
           title={!trading && invalid ? 'Fast MA must be smaller than slow MA' : !trading && exit && !picked ? 'Pick an order to exit first' : undefined}>
-          <span>Start paper trade<small>{exit ? 'Auto exit on the opposite crossover' : 'Auto Buy / Sell on each new crossover'}</small></span>
+          <span>Start virtual trade<small>{exit ? 'Auto exit on the opposite crossover' : 'Auto Buy / Sell on each new crossover'}</small></span>
           <Switch on={trading} />
         </button>
         <div className={`ma-status${invalid || status?.kind === 'err' || (status?.pnl ?? 0) < 0 ? ' err' : status?.kind === 'ok' ? ' ok' : ''}`}>
           {invalid
             ? 'Fast MA must be smaller than slow MA'
-            : status?.text ?? (trading ? 'Waiting for the next crossover…' : 'Paper trading is off')}
+            : status?.text ?? (trading ? 'Waiting for the next crossover…' : 'Virtual trading is off')}
         </div>
       </div>
       )}

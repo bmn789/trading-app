@@ -1,4 +1,5 @@
 import { closeShort, inr, intradayPnl, usePaper } from '../lib/paperStore';
+import TradeButtons from './TradeButtons';
 
 const cls = (n: number) => (n > 0 ? 'up' : n < 0 ? 'down' : '');
 const signed = (n: number) => `${n > 0 ? '+' : ''}${inr(n)}`;
@@ -59,7 +60,7 @@ export default function IntradayPositions({ prices, compact = false }: { prices:
               </td>
               <td><b>{inr(r.entry * r.qty)}</b></td>
               <td className="dash-act">
-                <button type="button" className={r.long ? 'sell' : 'buy'} disabled={r.ltp == null} onClick={() => close(r)}>{closeLabel(r)}</button>
+                <TradeButtons stock={r} price={r.ltp ?? null} exitOid={r.oid} orderQty={r.qty} entrySide={r.long ? 'BUY' : 'SELL'} intraday />
               </td>
             </tr>
           ))}

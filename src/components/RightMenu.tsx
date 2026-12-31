@@ -72,7 +72,7 @@ export default function RightMenu({
         <div className="rm-panel">
           <button type="button" className="rm-close" onClick={closeAll} aria-label="Close">✕</button>
           {tab === 'trade' && (
-            <MenuSection title="Paper trade" extra={inr(cash)}>
+            <MenuSection title="Virtual trade" extra={inr(cash)}>
               <TradePanel stock={stock} price={price} />
             </MenuSection>
           )}

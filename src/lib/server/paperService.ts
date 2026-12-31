@@ -19,12 +19,6 @@ export async function getAccount(userId: unknown): Promise<Paper> {
   return strip(doc!);
 }
 
-export async function resetAccount(userId: unknown): Promise<Paper> {
-  const c = await col();
-  await c.updateOne({ userId: userId as never }, { $set: freshAccount(), $inc: { version: 1 } }, { upsert: true });
-  return getAccount(userId);
-}
-
 export type Mutation = { ok: true; next: Paper } | { ok: false; error: string };
 
 /**

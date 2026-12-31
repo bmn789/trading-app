@@ -2,7 +2,8 @@
  * Builds src/data/scrip_codes.csv: the one file the stock search loads. It holds
  *   1. every equity (instrument type ES) on NSE + BSE        e.g.  20 Microns Ltd,NSE_16921
  *   2. the NIFTY 50 and NIFTY BANK indices                    e.g.  Nifty 50,<scrip code>
- *   3. every NIFTY + BANKNIFTY option contract               e.g.  NIFTY 29 Dec 2026 24500 CE,NFO_51011
+ *   3. every NIFTY + BANKNIFTY + single-stock option contract e.g.  NIFTY 29 Dec 2026 24500 CE,NFO_51011
+ *                                                                   CUPID 25 Jan 2027 410 PE,NFO_93515
  * Format: stock_name,scrip_code
  *
  *   npm run scrip:csv
@@ -11,6 +12,7 @@
  *       options <- INDstocks GET /market/instruments?source=fno   (both need INDTOKEN, read from .env)
  *   npm run scrip:csv -- --stocks master.csv --index index.csv --fno fno.csv   use files you already downloaded
  *   npm run scrip:csv -- --stocks-only                         skip indices + options (no INDTOKEN needed)
+ *   add --no-stock-options to leave out the stock (OPTSTK) options and keep only NIFTY / BANKNIFTY
  *   add --output <file> to write somewhere else (e.g. to try it out)
  *   behind a TLS-intercepting proxy ("self-signed certificate in certificate chain"): the npm script already
  *   trusts the OS certificate store (--use-system-ca); otherwise set NODE_EXTRA_CA_CERTS, or add --insecure.
@@ -27,7 +29,8 @@ if (flag('--insecure')) {
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
   console.warn('WARNING: --insecure, TLS certificates are not being verified.');
 }
-const UNDERLYINGS =['NIFTY', 'BANKNIFTY']; // exact match: FINNIFTY, MIDCPNIFTY, NIFTYNXT50 are not wanted
+const UNDERLYINGS = ['NIFTY', 'BANKNIFTY']; // index options: exact match, FINNIFTY, MIDCPNIFTY, NIFTYNXT50 are not wanted
+const STOCK_OPTIONS = !flag('--no-stock-options'); // single-stock options (instrument OPTSTK), ~72k contracts
 
 // Stops the run after a message was printed. Thrown (not process.exit) so open network handles close cleanly on Windows.
 class Quit extends Error {}
@@ -186,6 +189,7 @@ async function buildOptions() {
     under: find(/underlying.*(name|symbol)|^underlying$/i),
     tsym: find(/^trading_?symbol$/i),
     symName: find(/^symbol_?name$/i),
+    instr: find(/^instrument_?name$/i), // OPTIDX / OPTSTK / FUTIDX / FUTSTK
     expiry: find(/expiry/i),
     strike: find(/strike/i),
     opt: find(/^(sem_)?option_?type$|^opt(ion)?_?type$/i),
@@ -199,8 +203,12 @@ async function buildOptions() {
   for (const r of rows.slice(1)) {
     const get = (i) => (i >= 0 ? (r[i] ?? '').trim() : '');
     const tsym = get(col.tsym);
-    const under = (get(col.under) || get(col.symName) || tsym.split('-')[0]).toUpperCase();
-    if (!UNDERLYINGS.includes(under)) continue;
+    // Stock options: the underlying column holds the company name ("CUPID LIMITED"), so take the ticker from the
+    // trading symbol "CUPID-Jan2027-410-PE" (tickers can contain "-" or "&": BAJAJ-AUTO, M&M).
+    const isStock = get(col.instr).toUpperCase() === 'OPTSTK';
+    const ticker = tsym.replace(/-[A-Za-z]{3}\d{4}-.*$/, '');
+    const under = (isStock ? ticker : get(col.under) || get(col.symName) || tsym.split('-')[0]).toUpperCase();
+    if (isStock ? !(STOCK_OPTIONS && under) : !UNDERLYINGS.includes(under)) continue;
     let kind = get(col.opt).toUpperCase();
     if (kind !== 'CE' && kind !== 'PE') {
       const m = /(CE|PE)$/i.exec(tsym) ?? /(CE|PE)$/i.exec(get(col.symName));
@@ -238,7 +246,7 @@ try {
   const indices = flag('--stocks-only') ? [] : await buildIndices();
   const options = flag('--stocks-only') ? [] : await buildOptions();
   writeFileSync(OUT, ['stock_name,scrip_code', ...stocks, ...indices, ...options].join('\r\n') + '\r\n');
-  console.log(`Wrote ${stocks.length} stocks + ${indices.length} indices + ${options.length} NIFTY / BANKNIFTY options to ${OUT}`);
+  console.log(`Wrote ${stocks.length} stocks + ${indices.length} indices + ${options.length} index${STOCK_OPTIONS ? ' + stock' : ''} options to ${OUT}`);
 } catch (err) {
   if (!(err instanceof Quit)) console.error(err instanceof Error ? err.message : err);
   process.exitCode = 1; // not process.exit(): let open connections close first (avoids a libuv assertion on Windows)

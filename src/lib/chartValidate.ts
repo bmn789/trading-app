@@ -29,7 +29,7 @@ export type Pt ={ ts: number; price: number };
 export type Tool = 'h' | 'line2' | 'line3';
 export type Drawing = { id: number; kind: Tool; pts: Pt[]; style: Style };
 
-/** Settings of the "MA Auto" signal (auto paper-trades when two moving averages cross). Whether paper trading is started is deliberately not saved. */
+/** Settings of the "MA Auto" signal (auto virtual-trades when two moving averages cross). Whether virtual trading is started is deliberately not saved. */
 export type MaAutoSettings = {
   fast: number; // period of the faster MA
   slow: number; // period of the slower MA

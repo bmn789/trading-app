@@ -204,10 +204,12 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .sw.on i { transform: translateX(14px); }
 .ms-note { margin: 4px 4px 0; color: var(--ink-2); font-size: 12px; }
 
-/* Paper trading: buy / sell buttons + dashboard */
+/* Virtual trading: buy / sell buttons + dashboard */
 .trade-btns { display: inline-flex; align-items: center; gap: 6px; }
 button.buy { background: var(--up); color: var(--pill-ink); }
 button.sell { background: var(--down); color: var(--pill-ink); }
+button.exit { background: transparent; color: var(--ink); border: 1px solid var(--ink-2); font-weight: 600; }
+button.exit:hover:not(:disabled) { background: var(--bg); }
 .btn-ghost { background: transparent; color: var(--ink); border: 1px solid var(--border); font-weight: 500; }
 .btn-ghost:hover { background: var(--bg); }
 

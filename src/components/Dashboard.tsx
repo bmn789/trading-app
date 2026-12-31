@@ -4,7 +4,7 @@ import { useLastPrices } from '../lib/useLastPrices';
 import { buildPortfolio } from '../lib/portfolio';
 import { useSquareOff } from '../lib/useSquareOff';
 import IntradayPositions from './IntradayPositions';
-import { inr, resetAccount, usePaper } from '../lib/paperStore';
+import { inr, usePaper } from '../lib/paperStore';
 import { saveChartState } from '../lib/chartStore';
 import TradeButtons from './TradeButtons';
 
@@ -33,23 +33,18 @@ export default function Dashboard() {
 
   const { rows, invested, current, total, day, dayBase } = buildPortfolio(paper, prices, prevs);
 
-  const reset = () => {
-    if (window.confirm('Reset the paper account? This clears all positions and trades and restores ₹1,00,000.')) resetAccount();
-  };
-
   return (
     <main className="dash">
       <section className="hd-top">
         <div className="hd-row">
           <div>
-            <div className="hd-label">HOLDINGS ({rows.length})</div>
-            <div className="hd-big">{inr(current)}</div>
+            <div className="hd-label">AVAILABLE CASH</div>
+            <div className="hd-big">{inr(paper.cash)}</div>
           </div>
-          <button type="button" className="btn-ghost" onClick={reset}>Reset account</button>
         </div>
         <div className="hd-stats">
           <div><span>Invested value</span><b>{inr(invested)}</b></div>
-          <div><span>Available cash</span><b>{inr(paper.cash)}</b></div>
+          <div><span>Current value</span><b>{inr(current)}</b></div>
           <div className="r">
             <span>1D returns</span>
             <b className={cls(day)}>{signed(day)} ({pct(dayBase ? (day / dayBase) * 100 : 0)})</b>
@@ -93,7 +88,7 @@ export default function Dashboard() {
                       <b>{r.value != null ? inr(r.value) : '…'}</b>
                       <small>{inr(r.invested)}</small>
                     </td>
-                    <td className="dash-act"><TradeButtons stock={r} price={r.ltp ?? null} /></td>
+                    <td className="dash-act"><TradeButtons stock={r} price={r.ltp ?? null} exitOid={r.oid} orderQty={r.qty} entrySide="BUY" /></td>
                   </tr>
                 ))}
               </tbody>

@@ -7,7 +7,7 @@ dayjs.extend(timezone);
 
 /**
  * The one place that formats dates and times. The market runs on Indian time, so everything the app shows is in IST
- * no matter where the browser or the server is. (The paper-trading rules in paperCore.ts do their own fixed
+ * no matter where the browser or the server is. (The virtual-trading rules in paperCore.ts do their own fixed
  * IST arithmetic, which is exact because India has no daylight saving.)
  */
 export const IST = 'Asia/Kolkata';

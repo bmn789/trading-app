@@ -5,7 +5,7 @@ import type { OrderInput } from './schemas/paper';
 import { paperService } from '../services/paperService';
 
 /**
- * Paper trading (fake money). The account lives in MongoDB and every change goes through the /api/paper/* routes,
+ * Virtual trading (fake money). The account lives in MongoDB and every change goes through the /api/paper/* routes,
  * which hold the trading rules (see paperCore.ts). This module keeps an in-memory copy for React.
  */
 export { START_CASH, inr, marketOpen, istDayOf, DUP_SIGNAL, isFno, closedMessage, intradayPnl } from './paperCore';
@@ -82,9 +82,4 @@ export async function squareOffDue(prices: Record<string, number>, dayCloses: Re
   } catch { /* retried on the next price refresh */ } finally {
     squaring = false;
   }
-}
-
-export async function resetAccount() {
-  const { data } = await paperService.resetAccount();
-  if (data.account) set(data.account);
 }

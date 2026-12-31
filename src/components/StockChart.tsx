@@ -141,7 +141,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
   const [msEdit, setMsEdit] = useState(false); // market structure settings modal
   const [maSet, setMaSet] = useState<MaAutoSettings>(saved.maAuto);
   const [maOn, setMaOn] = useState(saved.maOn); // draw the two MAs + their crossovers
-  const [maTrade, setMaTrade] = useState(false); // place paper orders on crossovers; never restored, always starts off
+  const [maTrade, setMaTrade] = useState(false); // place virtual orders on crossovers; never restored, always starts off
   const [maStatus, setMaStatus] = useState<MaStatus>(null);
   useEffect(() => onSignalsActive?.(bcOn || obOn || gapOn || msOn), [bcOn, obOn, gapOn, msOn]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => onAutoActive?.(maOn), [maOn]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -189,7 +189,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     return () => clearTimeout(t);
   }, [type, indicators, crossOn, srOn, srVisible, bcOn, bcVisible, bcSet, obOn, obVisible, gapOn, gapVisible, gapSet, msOn, msVisible, msSet, maOn, maSet, store, lastStyle]);
 
-  // ── MA Auto: paper-trade when the fast MA crosses the slow one (on the last closed candle) ──
+  // ── MA Auto: virtual-trade when the fast MA crosses the slow one (on the last closed candle) ──
   // Every position is an order with an order id (oid). Buying more adds to the same order; Exit only closes the
   // order you picked, by its oid, and the server decides from the database copy of the account (not this tab's cache).
   const paper = usePaper();

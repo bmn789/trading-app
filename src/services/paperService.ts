@@ -13,9 +13,6 @@ export const paperService = {
   async getAccount() {
     return checked(accountResponseSchema, await fetchService.get('/api/paper/account'));
   },
-  async resetAccount() {
-    return checked(accountResponseSchema, await fetchService.delete('/api/paper/account'));
-  },
   async placeOrder(payload: OrderInput) {
     return checked(orderResponseSchema, await fetchService.post('/api/paper/orders', payload));
   },

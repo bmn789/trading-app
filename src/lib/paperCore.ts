@@ -1,5 +1,5 @@
 /**
- * Paper trading rules (fake money), as pure functions over a `Paper` account. Used by the server
+ * Virtual trading rules (fake money), as pure functions over a `Paper` account. Used by the server
  * (src/lib/server/paperService.ts) which persists the account in MongoDB, and by the browser for types/helpers.
  *  - Delivery: buy adds to a position at the weighted average price; sell reduces it and books profit/loss.
  *  - Intraday: you may sell a stock you do not hold (short) or buy it first (long). The trade value is blocked
