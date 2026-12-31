@@ -1,0 +1,5 @@
+{
+  "_comment": "Extra search names, keyed by exchange ticker. Added in brackets after the stock name by `npm run scrip:csv`. Only needed when the brand differs from the company name and the ticker.",
+  "ETERNAL": ["Zomato"],
+  "LICI": ["LIC"]
+}

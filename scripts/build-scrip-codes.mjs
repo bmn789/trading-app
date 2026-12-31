@@ -1,9 +1,11 @@
 /**
  * Builds src/data/scrip_codes.csv: the one file the stock search loads. It holds
- *   1. every equity (instrument type ES) on NSE + BSE        e.g.  20 Microns Ltd,NSE_16921
+ *   1. every equity on NSE + BSE, with its ticker             e.g.  One 97 Communications Ltd (PAYTM),NSE_6705
+ *      (type ES, plus real companies filed under "Other", e.g. Groww). Extra brand names come from scripts/scrip-aliases.json
  *   2. the NIFTY 50 and NIFTY BANK indices                    e.g.  Nifty 50,<scrip code>
  *   3. every NIFTY + BANKNIFTY + single-stock option contract e.g.  NIFTY 29 Dec 2026 24500 CE,NFO_51011
  *                                                                   CUPID 25 Jan 2027 410 PE,NFO_93515
+ *      plus their futures (NIFTY / BANKNIFTY / every stock)       e.g.  CUPID 23 Feb 2027 FUT,NFO_59223
  * Format: stock_name,scrip_code
  *
  *   npm run scrip:csv
@@ -12,7 +14,7 @@
  *       options <- INDstocks GET /market/instruments?source=fno   (both need INDTOKEN, read from .env)
  *   npm run scrip:csv -- --stocks master.csv --index index.csv --fno fno.csv   use files you already downloaded
  *   npm run scrip:csv -- --stocks-only                         skip indices + options (no INDTOKEN needed)
- *   add --no-stock-options to leave out the stock (OPTSTK) options and keep only NIFTY / BANKNIFTY
+ *   add --no-stock-options to leave out the stock options + futures and keep only NIFTY / BANKNIFTY
  *   add --output <file> to write somewhere else (e.g. to try it out)
  *   behind a TLS-intercepting proxy ("self-signed certificate in certificate chain"): the npm script already
  *   trusts the OS certificate store (--use-system-ca); otherwise set NODE_EXTRA_CA_CERTS, or add --insecure.
@@ -96,11 +98,35 @@ async function buildStocks() {
     showHead(rows);
     throw new Quit();
   }
+  const [iSym, iIsin, iSector] = ['TRADING_SYMBOL', 'ISIN', 'SECTOR'].map(ix);
+  const aliases = loadAliases();
+  // Equities are type ES. Some real listed companies (Groww, BEML, SME stocks) are filed under "Other" next to
+  // bonds, ETFs and funds: those are told apart by an INE… ISIN (companies; INF… are funds) and a real sector
+  // (bonds are "Miscellaneous", ETFs "ETF").
+  const isEquity = (r) => r[iType] === 'ES' ||
+    (r[iType] === 'Other' && iIsin >= 0 && /^INE/.test(r[iIsin] ?? '') && iSector >= 0 && !['', 'Miscellaneous', 'ETF'].includes((r[iSector] ?? '').trim()));
   const lines = rows.slice(1)
-    .filter((r) => r[iType] === 'ES' && r[iName] && r[iId])
-    .map((r) => ({ name: r[iName].trim(), code: `${r[iEx].trim()}_${r[iId].trim()}` }))
+    .filter((r) => isEquity(r) && r[iName] && r[iId])
+    .map((r) => ({
+      name: r[iName].trim(),
+      sym: iSym >= 0 ? (r[iSym] ?? '').trim() : '', // the exchange ticker, e.g. PAYTM, GROWW
+      code: `${r[iEx].trim()}_${r[iId].trim()}`,
+    }))
     .sort((a, b) => { const x = a.name.toLowerCase(), y = b.name.toLowerCase(); return x < y ? -1 : x > y ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
-  return lines.map((s) => `${field(s.name)},${field(s.code)}`);
+  // "One 97 Communications Ltd (PAYTM)" / "Eternal Ltd (ETERNAL, Zomato)": the search matches the ticker and aliases too.
+  const label = (s) => {
+    const extra = [s.sym, ...(aliases[s.sym.toUpperCase()] ?? [])].filter(Boolean);
+    return extra.length ? `${s.name} (${extra.join(', ')})` : s.name;
+  };
+  return lines.map((s) => `${field(label(s))},${field(s.code)}`);
+}
+
+/** scripts/scrip-aliases.json: { "ETERNAL": ["Zomato"] }, extra search names for a ticker (brand names that differ from the company name). */
+function loadAliases() {
+  const file = root('scripts/scrip-aliases.json');
+  if (!existsSync(file)) return {};
+  const map = JSON.parse(readFileSync(file, 'utf8'));
+  return Object.fromEntries(Object.entries(map).filter(([k]) => !k.startsWith('_')).map(([k, v]) => [k.toUpperCase(), [v].flat()]));
 }
 
 // ── 2. NIFTY 50 / NIFTY BANK indices ───────────────────────────────────────────────────────────
@@ -205,26 +231,30 @@ async function buildOptions() {
     const tsym = get(col.tsym);
     // Stock options: the underlying column holds the company name ("CUPID LIMITED"), so take the ticker from the
     // trading symbol "CUPID-Jan2027-410-PE" (tickers can contain "-" or "&": BAJAJ-AUTO, M&M).
-    const isStock = get(col.instr).toUpperCase() === 'OPTSTK';
+    // Futures ("CUPID-Feb2027-FUT") come as FUTSTK / FUTIDX with option type "XX" and a strike of -0.01.
+    const instr = get(col.instr).toUpperCase();
+    const isStock = instr === 'OPTSTK' || instr === 'FUTSTK';
+    const isFut = instr.startsWith('FUT') || /-FUT$/i.test(tsym);
     const ticker = tsym.replace(/-[A-Za-z]{3}\d{4}-.*$/, '');
     const under = (isStock ? ticker : get(col.under) || get(col.symName) || tsym.split('-')[0]).toUpperCase();
     if (isStock ? !(STOCK_OPTIONS && under) : !UNDERLYINGS.includes(under)) continue;
     let kind = get(col.opt).toUpperCase();
-    if (kind !== 'CE' && kind !== 'PE') {
+    if (isFut) kind = 'FUT';
+    else if (kind !== 'CE' && kind !== 'PE') {
       const m = /(CE|PE)$/i.exec(tsym) ?? /(CE|PE)$/i.exec(get(col.symName));
       kind = m ? m[1].toUpperCase() : '';
     }
-    if (!kind) continue; // futures and anything that is not a call / put
+    if (!kind) continue; // anything that is not a call / put / future
     const exch = get(col.exch).toUpperCase();
-    if (exch && !/^(NSE|NFO|NSE_?FO)$/.test(exch)) continue; // BSE (SENSEX / BANKEX) options are not wanted
+    if (exch && !/^(NSE|NFO|NSE_?FO)$/.test(exch)) continue; // BSE (SENSEX / BANKEX) contracts are not wanted
     const exp = parseExpiry(get(col.expiry));
-    const strike = cleanStrike(get(col.strike));
+    const strike = isFut ? '' : cleanStrike(get(col.strike)); // futures have no strike
     const id = get(col.id);
-    if (!exp || !id || !(Number(strike) > 0)) continue;
+    if (!exp || !id || (!isFut && !(Number(strike) > 0))) continue;
     out.push({ under, exp, strike, kind, code: id.startsWith('NFO_') ? id : `NFO_${id}` });
   }
   if (!out.length) {
-    console.error('No NIFTY / BANKNIFTY option rows found in the F&O file.');
+    console.error('No NIFTY / BANKNIFTY option or future rows found in the F&O file.');
     showHead(rows);
     throw new Quit();
   }
@@ -234,7 +264,7 @@ async function buildOptions() {
   for (const o of out) {
     if (seen.has(o.code)) continue;
     seen.add(o.code);
-    lines.push(`${o.under} ${o.exp.label} ${o.strike} ${o.kind},${o.code}`);
+    lines.push(`${o.under} ${o.exp.label} ${o.kind === 'FUT' ? '' : `${o.strike} `}${o.kind},${o.code}`);
   }
   return lines;
 }
@@ -246,7 +276,7 @@ try {
   const indices = flag('--stocks-only') ? [] : await buildIndices();
   const options = flag('--stocks-only') ? [] : await buildOptions();
   writeFileSync(OUT, ['stock_name,scrip_code', ...stocks, ...indices, ...options].join('\r\n') + '\r\n');
-  console.log(`Wrote ${stocks.length} stocks + ${indices.length} indices + ${options.length} index${STOCK_OPTIONS ? ' + stock' : ''} options to ${OUT}`);
+  console.log(`Wrote ${stocks.length} stocks + ${indices.length} indices + ${options.length} index${STOCK_OPTIONS ? ' + stock' : ''} options / futures to ${OUT}`);
 } catch (err) {
   if (!(err instanceof Quit)) console.error(err instanceof Error ? err.message : err);
   process.exitCode = 1; // not process.exit(): let open connections close first (avoids a libuv assertion on Windows)
