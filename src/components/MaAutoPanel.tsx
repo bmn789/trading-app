@@ -28,7 +28,7 @@ const ENTRIES: { exitOnly: boolean; label: string; tip: string }[] = [
 export type ExitItem = { oid: string; kind: 'delivery' | 'intraday'; long?: boolean; label: string; qty: number; entry: number };
 
 /** Unrealised profit / loss of an open position at `price`: a delivery holding or intraday buy gains when the price rises, an intraday sell when it falls. */
-export const openPnl = (i: ExitItem, price: number) => (i.kind === 'delivery' || i.long ? price - i.entry : i.entry - price) * i.qty;
+export const openPnl = (i: ExitItem, price: number) => ((i.kind === 'delivery' ? i.long !== false : i.long) ? price - i.entry : i.entry - price) * i.qty;
 
 /**
  * "MA Auto" row for the Signals tab. The first switch draws the fast / slow moving averages and marks their

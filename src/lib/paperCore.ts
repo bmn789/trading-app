@@ -2,6 +2,8 @@
  * Virtual trading rules (fake money), as pure functions over a `Paper` account. Used by the server
  * (src/lib/server/paperService.ts) which persists the account in MongoDB, and by the browser for types/helpers.
  *  - Delivery: buy adds to a position at the weighted average price; sell reduces it and books profit/loss.
+ *    Stocks can only sell what they hold. F&O contracts may also be sold first (a delivery short: margin blocked,
+ *    carried over, closed by a BUY).
  *  - Intraday: you may sell a stock you do not hold (short) or buy it first (long). The trade value is blocked
  *    as margin and the position must be closed (bought back / sold) the same day; it is squared off automatically
  *    at 3:20 PM IST, or at that day's closing price if the app is opened later.
@@ -14,7 +16,14 @@ export const SQUARE_OFF_MIN = 15 * 60 + 20; // 3:20 PM IST
  * Every position is one order with an order id (`oid`). Buying more of a stock you already hold adds to the same
  * order (same oid); selling it all closes the order, and a later buy opens a new one. Orders are closed by oid.
  */
-export type Position = { oid: string; code: string; name: string; qty: number; avg: number };
+export type Position = {
+  oid: string; code: string; name: string; qty: number; avg: number;
+  /**
+   * F&O only: a delivery short, opened by selling a contract you do not hold. `avg` is the price it was sold at, the
+   * trade value is blocked as margin, and it is bought back (BUY) to close. Unlike intraday it is carried over, not squared off.
+   */
+  short?: boolean;
+};
 /**
  * Open intraday position, closed on the same IST day (`day`). Default is a short: sold at `entry`, bought back later.
  * `long: true` is the other way round: bought at `entry`, sold later. Trading more adds to the same order.
@@ -32,6 +41,7 @@ export type Trade = {
   product?: 'INTRADAY'; // absent = delivery
   long?: boolean; // intraday trade of a long position (BUY opens it, SELL closes it); absent = a short (SELL opens, BUY closes)
   auto?: boolean; // closed by the automatic square-off
+  short?: boolean; // delivery trade of an F&O short (SELL opens it, BUY closes it); absent = a normal delivery trade
   code: string;
   name: string;
   qty: number;
@@ -105,7 +115,10 @@ const badInput = (qty: number, price: number) => {
 
 type StockRef = { code: string; name: string };
 
-/** Delivery buy / sell. */
+/**
+ * Delivery buy / sell. Stocks can only sell what is held. F&O contracts (futures / options) can also be sold without
+ * holding them: that opens a delivery short (see `Position.short`), which a BUY closes.
+ */
 export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty: number, price: number, now = Date.now()): Outcome {
   if (!marketOpen(now, stock.code)) return closed(stock.code);
   const bad = badInput(qty, price);
@@ -113,6 +126,8 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
   const value = qty * price;
   const held = p.positions.find((x) => x.code === stock.code);
   const oid = held?.oid ?? newOid(now); // buying more adds to the order you already have
+  if (held?.short) return deliveryShort(p, side, held, qty, price, now);
+  if (side === 'SELL' && !held && isFno(stock.code)) return deliveryShort(p, side, { oid, code: stock.code, name: stock.name, qty: 0, avg: price, short: true }, qty, price, now);
   let realized = 0;
   let positions: Position[];
   let cash: number;
@@ -141,6 +156,31 @@ export function placeOrder(p: Paper, side: 'BUY' | 'SELL', stock: StockRef, qty:
       trades: record(p, { side, oid, code: stock.code, name: stock.name, qty, price, realized }, now),
       realized: p.realized + realized,
     },
+  };
+}
+
+/**
+ * A delivery short in an F&O contract. `pos` is the existing short, or a new one with qty 0. SELL opens / adds to it
+ * (the trade value is blocked as margin); BUY buys back all or part of it, releasing the margin and booking profit / loss
+ * (the contract falling is a profit). A contract can't be long and short at once, so BUY never adds to a long here.
+ */
+function deliveryShort(p: Paper, side: 'BUY' | 'SELL', pos: Position, qty: number, price: number, now: number): Outcome {
+  const value = qty * price;
+  const base = { short: true as const, oid: pos.oid, code: pos.code, name: pos.name, qty, price };
+  if (side === 'SELL') {
+    if (value > p.cash + 1e-9) return { ok: false, error: `Not enough margin (₹${p.cash.toFixed(2)} available)` };
+    const isNew = !p.positions.some((x) => x.oid === pos.oid);
+    const positions = isNew
+      ? [...p.positions, { ...pos, qty, avg: price }]
+      : p.positions.map((x) => x.oid === pos.oid ? { ...x, qty: x.qty + qty, avg: (x.avg * x.qty + value) / (x.qty + qty) } : x);
+    return { ok: true, next: { ...p, positions, cash: p.cash - value, trades: record(p, { side, ...base, realized: 0 }, now) } };
+  }
+  if (pos.qty < qty) return { ok: false, error: `You are short only ${pos.qty} of ${pos.name}` };
+  const realized = (pos.avg - price) * qty;
+  const positions = p.positions.map((x) => (x.oid === pos.oid ? { ...x, qty: x.qty - qty } : x)).filter((x) => x.qty > 0);
+  return {
+    ok: true,
+    next: { ...p, positions, cash: p.cash + pos.avg * qty + realized, trades: record(p, { side, ...base, realized }, now), realized: p.realized + realized },
   };
 }
 
@@ -205,7 +245,7 @@ export function closeShort(p: Paper, code: string, qty: number, price: number, a
 /** Closes one whole order by its order id (a holding is sold, an intraday sell is bought back, an intraday buy is sold) at `price`. */
 export function exitOrder(p: Paper, oid: string, price: number, auto = false, now = Date.now()): Outcome {
   const h = p.positions.find((x) => x.oid === oid);
-  if (h) return placeOrder(p, 'SELL', { code: h.code, name: h.name }, h.qty, price, now);
+  if (h) return placeOrder(p, h.short ? 'BUY' : 'SELL', { code: h.code, name: h.name }, h.qty, price, now);
   const s = p.shorts.find((x) => x.oid === oid);
   if (s) return marketOpen(now, s.code) ? closeShort(p, s.code, s.qty, price, auto, now, oid) : closed(s.code);
   return { ok: false, error: `Order #${oid} is already closed` };

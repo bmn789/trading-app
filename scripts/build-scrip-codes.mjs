@@ -105,8 +105,21 @@ async function buildStocks() {
   // (bonds are "Miscellaneous", ETFs "ETF").
   const isEquity = (r) => r[iType] === 'ES' ||
     (r[iType] === 'Other' && iIsin >= 0 && /^INE/.test(r[iIsin] ?? '') && iSector >= 0 && !['', 'Miscellaneous', 'ETF'].includes((r[iSector] ?? '').trim()));
-  const lines = rows.slice(1)
-    .filter((r) => isEquity(r) && r[iName] && r[iId])
+  // A company listed on both exchanges shares one ISIN: keep only one row per ISIN, NSE first, BSE only when the
+  // company is not on NSE. Rows without an ISIN can't be matched up, so they are all kept.
+  const equities = rows.slice(1).filter((r) => isEquity(r) && r[iName] && r[iId]);
+  const byIsin = new Map();
+  const unique = [];
+  for (const r of equities) {
+    const isin = iIsin >= 0 ? (r[iIsin] ?? '').trim().toUpperCase() : '';
+    if (!isin) { unique.push(r); continue; }
+    const prev = byIsin.get(isin);
+    if (!prev) byIsin.set(isin, r);
+    else if (r[iEx].trim() === 'NSE' && prev[iEx].trim() !== 'NSE') byIsin.set(isin, r);
+  }
+  unique.push(...byIsin.values());
+  console.log(`Stocks: ${equities.length} equity rows -> ${unique.length} after dropping ${equities.length - unique.length} BSE/NSE duplicates (NSE kept)`);
+  const lines = unique
     .map((r) => ({
       name: r[iName].trim(),
       sym: iSym >= 0 ? (r[iSym] ?? '').trim() : '', // the exchange ticker, e.g. PAYTM, GROWW

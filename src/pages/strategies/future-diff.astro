@@ -1,7 +1,7 @@
 ---
-import Nav from '../components/Nav.astro';
-import Strategies from '../components/Strategies';
-import '../styles/stocks.css';
+import Nav from '../../components/Nav.astro';
+import FutureDiffPage from '../../components/strategies/FutureDiffPage';
+import '../../styles/stocks.css';
 ---
 
 <!doctype html>
@@ -10,10 +10,10 @@ import '../styles/stocks.css';
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-	<title>Strategies – Virtual trading</title>
+	<title>Future diff – Strategies – Virtual trading</title>
 </head>
 <body class="m-0 min-h-full bg-canvas text-sm text-ink">
 	<Nav />
-	<Strategies client:only="react" />
+	<FutureDiffPage client:only="react" />
 </body>
 </html>

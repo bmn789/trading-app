@@ -10,6 +10,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "scrip:csv": "node --use-system-ca --env-file=.env scripts/build-scrip-codes.mjs",
+    "scan:futures": "node --use-system-ca --env-file=.env scripts/scan-futures.mjs",
     "astro": "astro"
   },
   "dependencies": {

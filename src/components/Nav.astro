@@ -6,12 +6,14 @@ const links = [
 	{ href: '/admin/users', label: 'Users' },
 ];
 const path = Astro.url.pathname.replace(/\/$/, '') || '/';
+// a section link stays active on its sub-pages (/strategies/future-diff)
+const isActive = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
 ---
 
 <nav class="site-nav" aria-label="Main">
 	<a class="brand" href="/">Trading APIs</a>
 	{links.map((l) => (
-		<a href={l.href} class:list={['nav-link', { active: path === l.href }]} aria-current={path === l.href ? 'page' : undefined}>
+		<a href={l.href} class:list={['nav-link', { active: isActive(l.href) }]} aria-current={isActive(l.href) ? 'page' : undefined}>
 			{l.label}
 		</a>
 	))}

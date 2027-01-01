@@ -81,6 +81,8 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .seg { @apply inline-flex gap-0.5 rounded-lg border border-edge bg-canvas p-0.5; }
 .seg button { @apply rounded-md border-0 bg-transparent px-2.5 py-1 text-xs font-normal text-muted; }
 .seg button.on { @apply bg-surface text-ink shadow-sm; }
+.seg a { @apply rounded-md border-0 bg-transparent px-2.5 py-1 text-xs font-normal text-muted no-underline; }
+.seg a.on { @apply bg-surface text-ink shadow-sm; }
 .tv-latest { @apply px-2.5 py-1 text-xs; }
 .tv-latest.active { @apply bg-ink text-surface; }
 
@@ -120,6 +122,10 @@ button { @apply cursor-pointer border-transparent bg-accent font-semibold text-w
 .modal-list .nm { @apply flex-1 truncate font-semibold; }
 .modal-list .tag { @apply rounded border border-edge px-[5px] text-[10px] font-bold text-muted; }
 .modal-list .cd { @apply min-w-[92px] text-right font-mono text-xs text-muted; }
+/* stock search: name on the first line, scrip code in gray below it, exchange tag on the right */
+.modal-list .txt { @apply flex min-w-0 flex-1 flex-col; }
+.modal-list .txt .nm { @apply flex-none; }
+.modal-list .txt .cd { @apply min-w-0 text-left text-[11px] leading-tight text-muted; }
 .modal-list .modal-note { @apply cursor-default justify-center text-muted; }
 .modal-foot { @apply border-t border-edge px-3.5 py-2 text-[11px] text-muted; }
 
@@ -244,6 +250,14 @@ button.exit:hover:not(:disabled) { background: var(--bg); }
 .st-form input { width: 100%; font-variant-numeric: tabular-nums; }
 .st-note { margin: 0; font-size: 12px; color: var(--ink-2); }
 .st-note.msg-err { padding: 6px 8px; }
+.st-form select { width: 100%; }
+.fs-filters { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.fs-count { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fs-sort { all: unset; cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; white-space: nowrap; }
+.fs-sort:hover { color: var(--ink); }
+.fs-more { align-self: center; }
+.fs-link { font-weight: 600; color: var(--ink); text-decoration: none; }
+.fs-link:hover { color: var(--line); text-decoration: underline; }
 
 /* Right-menu order ticket */
 .tp { display: flex; flex-direction: column; gap: 10px; }

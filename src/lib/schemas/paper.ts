@@ -68,6 +68,7 @@ const trade = z.object({
   product: opt(z.literal('INTRADAY')),
   long: opt(z.boolean()),
   auto: opt(z.boolean()),
+  short: opt(z.boolean()),
   code: z.string(),
   name: z.string(),
   qty: z.number(),
@@ -78,7 +79,7 @@ const trade = z.object({
 /** The account the server sends back (checked by paperService before it reaches the store). */
 export const paperSchema = z.object({
   cash: z.number(),
-  positions: z.array(z.object({ oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), avg: z.number() })),
+  positions: z.array(z.object({ oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), avg: z.number(), short: opt(z.boolean()) })),
   shorts: z.array(
     z.object({
       oid: z.string(), code: z.string(), name: z.string(), qty: z.number(), entry: z.number(), day: z.number(), long: opt(z.boolean()),

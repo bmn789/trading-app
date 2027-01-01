@@ -72,7 +72,7 @@ export default function Dashboard() {
                   <tr key={r.code}>
                     <td className="co">
                       <b><StockLink code={r.code} name={r.name} /></b>
-                      <small>{r.qty} {r.qty === 1 ? 'share' : 'shares'} • Avg. {inr(r.avg)} • #{r.oid}</small>
+                      <small>{r.short ? `Short ${r.qty} • Sold @ ${inr(r.avg)}` : `${r.qty} ${r.qty === 1 ? 'share' : 'shares'} • Avg. ${inr(r.avg)}`} • #{r.oid}</small>
                     </td>
                     <td>
                       <b>{r.ltp != null ? inr(r.ltp) : '…'}</b>
@@ -88,7 +88,7 @@ export default function Dashboard() {
                       <b>{r.value != null ? inr(r.value) : '…'}</b>
                       <small>{inr(r.invested)}</small>
                     </td>
-                    <td className="dash-act"><TradeButtons stock={r} price={r.ltp ?? null} exitOid={r.oid} orderQty={r.qty} entrySide="BUY" /></td>
+                    <td className="dash-act"><TradeButtons stock={r} price={r.ltp ?? null} exitOid={r.oid} orderQty={r.qty} entrySide={r.short ? 'SELL' : 'BUY'} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -118,9 +118,9 @@ export default function Dashboard() {
                     <td>{t.qty}</td>
                     <td>{inr(t.price)}</td>
                     <td>{inr(t.qty * t.price)}</td>
-                    {/* P&L is booked when a position is closed: a delivery SELL, the BUY that buys back an intraday sell, or the SELL that closes an intraday buy */}
+                    {/* P&L is booked when a position is closed: a delivery SELL (for an F&O delivery short, the BUY that buys it back), the BUY that buys back an intraday sell, or the SELL that closes an intraday buy */}
                     {(() => {
-                      const closes = t.product === 'INTRADAY' ? t.side === (t.long ? 'SELL' : 'BUY') : t.side === 'SELL';
+                      const closes = t.product === 'INTRADAY' ? t.side === (t.long ? 'SELL' : 'BUY') : t.side === (t.short ? 'BUY' : 'SELL');
                       return <td className={closes ? cls(t.realized) : ''}>{closes ? inr(t.realized) : '—'}</td>;
                     })()}
                   </tr>

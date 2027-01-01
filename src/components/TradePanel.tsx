@@ -45,7 +45,7 @@ export default function TradePanel({ stock, price }: { stock: { code: string; na
         <ul className="tp-hold">
           {rows.map((r) => (
             <li key={r.oid}>
-              <div><b>{r.name}</b><small>{r.qty} @ {inr(r.avg)} · #{r.oid}</small></div>
+              <div><b>{r.name}</b><small>{r.short ? 'Short ' : ''}{r.qty} @ {inr(r.avg)} · #{r.oid}</small></div>
               <div className="tp-pl">
                 <span>{r.ltp != null ? inr(r.ltp) : '…'}</span>
                 <small className={r.pnl != null ? cls(r.pnl) : ''}>{r.pnl != null ? inr(r.pnl) : '…'}</small>

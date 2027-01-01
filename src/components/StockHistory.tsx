@@ -90,7 +90,7 @@ function StockHistoryInner() {
     setLoading(true);
     setMessage(null);
     try {
-      const batch = await stockService.getCandles({ scrip: q.stock.code, interval: q.interval, start, end });
+      const batch = await stockService.getCandles({ scrip: q.stock.code, interval: q.interval, start, end }, { failOnNoData: existing.length === 0 });
       const byTs = new Map<number, Candle>();
       for (const c of [...batch, ...existing]) byTs.set(c.ts, c); // de-duplicate by timestamp
       const merged = [...byTs.values()].sort((a, b) => a.ts - b.ts);

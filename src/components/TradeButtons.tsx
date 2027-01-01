@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { closeShort, closedMessage, exitOrder, inr, marketOpen, openLong, openShort, placeOrder, usePaper } from '../lib/paperStore';
+import { closeShort, closedMessage, exitOrder, inr, isFno, marketOpen, openLong, openShort, placeOrder, usePaper } from '../lib/paperStore';
 
 type Product = 'DELIVERY' | 'INTRADAY';
 
 /**
  * Buy / Sell buttons for one stock. Orders fill at `price` (the latest live price).
- * Both can be Delivery (buy / sell shares you hold) or Intraday (buy or sell without holding; must be closed the same day).
+ * Both can be Delivery (buy / sell shares you hold; F&O contracts can also be sold without holding) or Intraday (buy or
+ * sell without holding; must be closed the same day).
  */
 export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entrySide, intraday: intradayRow }: {
   stock: { code: string; name: string } | null;
@@ -32,15 +33,22 @@ export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entr
 
   if (!stock) return null;
   const tradable = marketOpen(Date.now(), stock.code); // F&O contracts trade until 3:40 PM, stocks until 3:30 PM
-  const held = paper.positions.find((p) => p.code === stock.code)?.qty ?? 0;
+  const pos = paper.positions.find((p) => p.code === stock.code);
+  const held = pos && !pos.short ? pos.qty : 0; // shares / contracts held (long)
+  const shortHeld = pos?.short ? pos.qty : 0; // F&O contracts sold without holding them (delivery short)
+  const fno = isFno(stock.code);
   const n = parseInt(qty, 10) || 0;
   const cost = price ? n * price : 0;
   const maxBuy = price ? Math.floor(paper.cash / price) : 0;
   const intraday = side != null && product === 'INTRADAY';
+  // Delivery sell of an F&O contract that is not held: opens a short (margin blocked), unlike a stock, which must be held.
+  const fnoShortSell = side === 'SELL' && !intraday && fno && held === 0;
+  // Delivery buy while short: buys the short back.
+  const coversShort = side === 'BUY' && !intraday && shortHeld > 0;
 
   const open = (s: 'BUY' | 'SELL') => {
     setSide(s);
-    setProduct(intradayRow || (s === 'SELL' && held === 0) ? 'INTRADAY' : 'DELIVERY');
+    setProduct(intradayRow || (s === 'SELL' && held === 0 && !shortHeld) ? 'INTRADAY' : 'DELIVERY');
     setQty('1');
     setError('');
     setDone('');
@@ -51,7 +59,7 @@ export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entr
     const r = await (intraday ? (side === 'BUY' ? openLong(stock, n, price) : openShort(stock, n, price)) : placeOrder(side, stock, n, price));
     setBusy(false);
     if (!r.ok) return setError(r.error);
-    setDone(`${intraday ? (side === 'BUY' ? 'Intraday bought' : 'Intraday sold') : side === 'BUY' ? 'Bought' : 'Sold'} ${n} × ${stock.name} @ ${inr(price)}`);
+    setDone(`${intraday ? (side === 'BUY' ? 'Intraday bought' : 'Intraday sold') : side === 'BUY' ? (coversShort ? 'Bought back' : 'Bought') : 'Sold'} ${n} × ${stock.name} @ ${inr(price)}`);
     setError('');
     setSide(null);
     window.setTimeout(() => setDone(''), 4000);
@@ -68,7 +76,7 @@ export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entr
       ? exitOrder(exitOid, price)
       : intradayRow
         ? closeShort(stock.code, xn, price, false, undefined, exitOid)
-        : placeOrder('SELL', stock, xn, price));
+        : placeOrder(entrySide === 'SELL' ? 'BUY' : 'SELL', stock, xn, price)); // a delivery short is closed by buying it back
     setBusy(false);
     if (!r.ok) return setExitError(r.error);
     setExiting(false);
@@ -139,15 +147,22 @@ export default function TradeButtons({ stock, price, exitOid, orderQty = 0, entr
                 {side === 'SELL' && held > 0 && (
                   <button type="button" className="qty-chip" onClick={() => { setProduct('DELIVERY'); setQty(String(held)); }}>All ({held})</button>
                 )}
-                {(side === 'BUY' || intraday) && (
+                {coversShort && (
+                  <button type="button" className="qty-chip" onClick={() => setQty(String(shortHeld))}>All ({shortHeld})</button>
+                )}
+                {(side === 'BUY' || intraday || fnoShortSell) && (
                   <button type="button" className="qty-chip" onClick={() => setQty(String(Math.max(maxBuy, 1)))}>Max ({maxBuy})</button>
                 )}
               </div>
               <div className="set-row">
-                <span>{intraday ? 'Margin blocked' : side === 'BUY' ? 'Cost' : 'Proceeds'}</span><b>{inr(cost)}</b>
+                <span>{intraday || fnoShortSell ? 'Margin blocked' : side === 'BUY' ? (coversShort ? 'Buy-back value' : 'Cost') : 'Proceeds'}</span><b>{inr(cost)}</b>
               </div>
               <div className="set-row text-muted"><span>Cash available</span><span>{inr(paper.cash)}</span></div>
-              <div className="set-row text-muted"><span>You hold</span><span>{held}</span></div>
+              <div className="set-row text-muted"><span>{shortHeld ? 'You are short' : 'You hold'}</span><span>{shortHeld || held}</span></div>
+              {fnoShortSell && (
+                <div className="ms-note">Delivery sell without holding: opens a short, carried over until you buy it back. You profit if the price falls.</div>
+              )}
+              {coversShort && <div className="ms-note">Buying closes your short (up to {shortHeld}).</div>}
               {intraday && (
                 <div className="ms-note">
                   {side === 'BUY'

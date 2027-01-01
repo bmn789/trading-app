@@ -12,15 +12,30 @@ async function historical(q: HistoricalQuery): Promise<{ status: number; data: a
   return { status: r.status, data: r.data };
 }
 
-/** One window of candles for one scrip, ascending by time. Throws IndStockError on failure. */
-async function getCandles(q: HistoricalQuery): Promise<Candle[]> {
+/**
+ * One window of candles for one scrip, ascending by time. Throws IndStockError on failure.
+ *
+ * A contract that has never traded (e.g. a far-month option) comes back as HTTP 200 with `data: {}` and the reason in
+ * `errors[scrip]`. That is an empty window, so it returns [] - unless `failOnNoData` is set, for the first window of a
+ * chart, where the reason is worth showing instead of an empty chart.
+ */
+async function getCandles(q: HistoricalQuery, opts: { failOnNoData?: boolean } = {}): Promise<Candle[]> {
   const { status, data } = await historical(q);
   if (status < 200 || status >= 300) {
     throw new IndStockError(`${status} ${data?.message ?? ''} ${data?.debug_info ?? ''}`.trim(), status);
   }
   const parsed = historyResponseSchema.safeParse(data);
-  if (!parsed.success) throw new IndStockError('Unexpected response from the price service', 502);
-  return [...(parsed.data.data?.[q.scrip]?.candles ?? [])].sort((a, b) => a.ts - b.ts);
+  if (!parsed.success) {
+    // say which field failed (e.g. "data.NFO_1.candles.7.c: expected number, received null") so the cause is visible
+    const i = parsed.error.issues[0];
+    throw new IndStockError(`Unexpected response from the price service for ${q.scrip} (${i?.path.join('.') || 'body'}: ${i?.message ?? 'invalid'})`, 502);
+  }
+  const candles = [...(parsed.data.data?.[q.scrip]?.candles ?? [])].sort((a, b) => a.ts - b.ts);
+  if (!candles.length && opts.failOnNoData) {
+    const reason = data?.errors?.[q.scrip]?.message;
+    if (reason) throw new IndStockError(reason, 404);
+  }
+  return candles;
 }
 
 /** Browser side of INDstocks: calls our own /api/stocks/history, so the access token never leaves the server. */

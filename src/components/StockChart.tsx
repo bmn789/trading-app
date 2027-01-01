@@ -201,7 +201,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     if (!stock) return [];
     const out: ExitItem[] = [];
     for (const h of paper.positions) {
-      if (h.code === stock.code) out.push({ oid: h.oid, kind: 'delivery', label: `#${h.oid} · Delivery · ${h.qty} @ ${inr(h.avg)}`, qty: h.qty, entry: h.avg });
+      if (h.code === stock.code) out.push({ oid: h.oid, kind: 'delivery', ...(h.short ? { long: false } : {}), label: `#${h.oid} · Delivery${h.short ? ' short' : ''} · ${h.qty} @ ${inr(h.avg)}`, qty: h.qty, entry: h.avg });
     }
     for (const s of paper.shorts) {
       if (s.code === stock.code) out.push({ oid: s.oid, kind: 'intraday', long: s.long, label: `#${s.oid} · Intraday ${s.long ? 'buy' : 'sell'} · ${s.qty} @ ${inr(s.entry)}`, qty: s.qty, entry: s.entry });
@@ -251,7 +251,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
     void (async () => {
       try {
         const acc = await fetchAccount(); // latest holdings from the database, not this tab's cached copy
-        const pos = acc.positions.find((p) => p.code === st.code);
+        const pos = acc.positions.find((p) => p.code === st.code && !p.short); // a delivery short is not "held shares to sell"
         const sh = acc.shorts.find((s) => s.code === st.code);
         const qty = set.qty;
         // Profit / loss an order books when it closes a position (same formulas as paperCore: price − avg, entry − price).
@@ -265,8 +265,9 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
           const h = acc.positions.find((p) => p.oid === exitOid);
           const s = acc.shorts.find((x) => x.oid === exitOid);
           if (!h && !s) skip = `order #${exitOid} is already closed`;
-          else if ((h || s?.long) && buy) { setMaStatus({ kind: 'info', text: `Buy signal ignored (waiting for a sell signal to exit #${exitOid})` }); return; }
-          else if (s && !s.long && !buy) { setMaStatus({ kind: 'info', text: `Sell signal ignored (waiting for a buy signal to exit #${exitOid})` }); return; }
+          else if (((h && !h.short) || s?.long) && buy) { setMaStatus({ kind: 'info', text: `Buy signal ignored (waiting for a sell signal to exit #${exitOid})` }); return; }
+          else if ((h?.short || (s && !s.long)) && !buy) { setMaStatus({ kind: 'info', text: `Sell signal ignored (waiting for a buy signal to exit #${exitOid})` }); return; }
+          else if (h?.short) { did = `EXIT BUY (close delivery short) ${h.qty}`; pnl = (h.avg - price) * h.qty; run = () => exitOrder(h.oid, price, signal, true); }
           else if (h) { did = `EXIT SELL ${h.qty}`; pnl = (price - h.avg) * h.qty; run = () => exitOrder(h.oid, price, signal, true); }
           else if (s) { did = s.long ? `EXIT SELL (close intraday buy) ${s.qty}` : `EXIT BUY (close short) ${s.qty}`; pnl = intradayPnl(s, price); run = () => exitOrder(s.oid, price, signal, true); }
         } else if (set.product === 'delivery') {
@@ -1127,7 +1128,7 @@ export default function StockChart({ candles, intraday, loading, canLoadOlder, o
       {tool && <div className="tv-hint">Click to place point {pending.length + 1} of {NEED[tool]} · Esc to cancel</div>}
       {selected && !tool && <div className="tv-hint">Drag a point to reshape · drag the line to move · Delete to remove</div>}
       {loading && n > 0 && <div className="tv-loading">Loading older data…</div>}
-      {!n && <div className="tv-empty">{loading ? 'Loading…' : 'Enter a token and scrip code, then press Fetch.'}</div>}
+      {!n && <div className="tv-empty">{loading ? 'Loading…' : 'No candles to show.'}</div>}
       </div>
     </div>
   );
